@@ -1,27 +1,32 @@
-# AGENTS.md — Engineering Rules for Codex (`Dyno-Dan`)
+# AGENTS.md — Engineering Rules for Codex (`Dyno-Dan v2`)
 
-This repository builds **PulseMorph (Dyno-Dan)**, an autonomous region- and event-driven self-rebuilding web engine with build guardrails and snapshot auto-rollback.
+This repository builds **Dyno-Dan (PulseMorph v2)**, a guardrail-protected, Two-Brain autonomous website optimization engine & drop-in DOM SDK that adapts layout, visual style, section priority, CTA placement, and motion/parallax tiers on **any target website** using a `< 2 ms` **Contextual Thompson Sampling Bandit** paired with an async **LLM Mutation Strategist**.
 
 ## Core Principles
 1. **Clean Separation of Concerns:**
-   - `src/engine/` must stay **framework-agnostic pure TypeScript** (no React/DOM imports). It owns the Page AST, rule/compiler logic, WCAG contrast math, guardrail verification gate, diff generator, and snapshot/rollback store.
-   - `src/adapters/` owns external signal fetching (e.g., live regional weather/time via Open-Meteo) with deterministic offline fallbacks so the app never breaks offline or under API rate limits.
-   - `src/ui/` owns React components for both the live adaptive host site and the split-screen Signal Simulator & Rebuild Inspector.
+   - `src/engine/` must stay **framework-agnostic pure TypeScript** (no React/DOM imports). It owns:
+     - Target Site AST & safe custom-HTML-to-AST parser (`siteAst.ts`)
+     - Layout/Style/CTA/Motion Mutation Compiler & 3-Tier Motion/Parallax Governor (`mutator.ts`)
+     - Contextual Thompson Sampling Bandit with session stickiness, decay & safe priors (`bandit.ts`)
+     - Mathematical WCAG 2.1 contrast & Verification Gate (`contrast.ts`, `verification.ts`)
+     - AST Diffing & Snapshot/Rollback Store (`diff.ts`, `snapshots.ts`)
+   - `src/sdk/` owns the portable browser runtime (`applyVariantToDOM`, engagement observer, `sessionStorage` stickiness, and embeddable `<script>` / JSON exporter) with zero heavy dependencies.
+   - `src/adapters/` owns the Two-Brain LLM Mutation Strategist (`llmStrategist.ts`: optional BYO OpenAI-compatible/Ollama endpoint + zero-key telemetry-aware fallback strategist) and regional/device context helpers (`contextSignals.ts`).
+   - `src/ui/` owns the React Multi-Site & Custom-HTML Live Workbench (3 target site archetypes: Cloud SaaS, Online Store, Motion/Parallax Studio + Custom HTML mode + Visitor Persona & Cohort Simulator + Bandit ML & AI Strategist Inspector).
 2. **Safety & Guardrails First:**
-   - Never use `dangerouslySetInnerHTML`, `eval`, or unsanitized dynamic HTML injection.
-   - Every candidate page rebuild MUST pass the Verification Gate (AST validity, required primary CTA present, mathematical WCAG contrast check, and complexity budget under surge mode) before promotion. Failed builds must auto-rollback to the last healthy snapshot and record the rejection reason.
+   - **Never** use `dangerouslySetInnerHTML`, `innerHTML`, `eval`, or raw HTML injection anywhere—including when parsing user-pasted custom HTML. Parse custom HTML safely into typed `SiteSection` nodes (`DOMParser` / token parser allowing only safe tags/text and safe `#` / `/` / `https:` links).
+   - Never remount or destroy stateful/heavy containers (`data-dyno-lock`, `<form>`, `<canvas>`, `<video>`).
+   - Every candidate variant (including LLM-generated variants) MUST pass the Verification Gate (AST validity, required primary CTA present, mathematical WCAG 2.1 contrast, `prefers-reduced-motion` / performance-tier compliance, and safe link/XSS validation) before entering the active Bandit pool or rendering.
 3. **Deterministic & Testable:**
-   - All timers (e.g., autonomous drift loop) must clean up reliably on unmount/stop with no stale closures or race conditions.
-   - Every compiler rule, guardrail check, and rollback transition must have automated unit/integration test coverage in `tests/`.
+   - The Contextual Bandit and Cohort Simulator must support injectable PRNG seeds/clocks so tests are 100% deterministic.
+   - Clean up all timers/observers reliably on unmount/stop with no stale closures.
+   - Cover core engine, bandit learning, motion governor, safe HTML parser, LLM strategist fallback, SDK DOM applier, and UI flows in `tests/`.
 4. **Code & Repo Hygiene:**
-   - Preserve existing `LICENSE` (Apache-2.0) and never commit `node_modules/`, `dist/`, `.env*`, or temporary files.
-   - Keep functions focused, strongly typed (TypeScript `strict: true`), and free of unused code or dead imports.
+   - Preserve existing `LICENSE` (Apache-2.0) and never commit `node_modules/`, `dist/`, `.env*`, or unused legacy files.
+   - TypeScript `strict: true`, `noUnusedLocals: true`, `noUnusedParameters: true`.
 
 ## Verification Commands
 Before finishing any implementation stage, run:
-- `npm test` (unit & integration tests)
-- `npm run build` (TypeScript check + production bundle)
-- `npm run lint` (when configured)
-
-## Evidence Pack Discipline
-- Each SDLC stage uses an intentional Codex sandbox (`read-only` for design/review, `workspace-write` for implementation/tests) and deliberate model + reasoning-effort selection (`high` for architecture, core invariants, and security review; `medium` for UI/adapters/tests; `low` for docs/CI/polish).
+- `node ./node_modules/typescript/bin/tsc --noEmit`
+- `node ./node_modules/vitest/vitest.mjs run`
+- `node ./node_modules/vite/bin/vite.js build`
