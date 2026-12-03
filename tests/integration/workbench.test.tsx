@@ -1,0 +1,24 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import App from "../../src/ui/App";
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });
+
+describe("v2 live workbench", () => {
+  it("switches targets/personas, runs cohorts and AI evolution, and exercises all guardrails", async () => {
+    const { container } = render(<App />);
+    const lockedBefore = () => container.querySelector('[data-dyno-section="studio-scene"]');
+    fireEvent.click(screen.getByRole("button", { name: "Online Store" })); expect(screen.getByText("NordCraft Mechanical Store")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Motion & Parallax Studio/ })); await waitFor(() => expect(screen.getByText("Kinetix 3D & Parallax Studio")).toBeInTheDocument());
+    const locked = lockedBefore(); expect(locked).not.toBeNull();
+    for (const name of ["User A", "User B", "User C"]) fireEvent.click(screen.getByRole("button", { name: new RegExp(name) }));
+    expect(lockedBefore()).toBe(locked);
+    fireEvent.click(screen.getByRole("button", { name: "Simulate 50 Visitors" })); expect(screen.getByText(/50 visitors/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Evolve Variants with AI" })); await waitFor(() => expect(screen.getByText(/Accepted new arms/)).toBeInTheDocument());
+    expect(lockedBefore()).toBe(locked);
+    for (const label of ["Break Contrast", "Remove Primary CTA", "Unsafe Link XSS", "Violate Reduced-Motion"]) fireEvent.click(screen.getByRole("button", { name: label }));
+    fireEvent.click(screen.getByRole("button", { name: "Custom HTML" })); expect(screen.getByText("Safe HTML editor")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Motion & Parallax Studio/ })); await waitFor(() => expect(screen.getByText("Kinetix 3D & Parallax Studio")).toBeInTheDocument());
+  });
+});

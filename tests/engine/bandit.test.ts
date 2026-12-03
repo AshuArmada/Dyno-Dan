@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, createInitialPolicyState, encodeContextKey, recordReward, sampleBeta, selectVariantForContext, simulateVisitorCohort } from "../../src/engine";
+import type { BanditContext } from "../../src/engine";
+
+const context: BanditContext = { region: "US", device: "desktop", timeBucket: "day", visitorType: "new", network: "fast", reducedMotionPref: false };
+const other: BanditContext = { ...context, device: "mobile", network: "slow" };
+const random = (values: number[]) => { let i = 0; return () => values[i++ % values.length]; };
+
+describe("contextual Thompson bandit", () => {
+  it("encodes every context dimension canonically", () => expect(encodeContextKey(context)).toBe("US|desktop|day|new|fast|motion"));
+  it("samples deterministically with injectable randomness and falls back to global priors", () => {
+    const arms = BUILTIN_ARM_CATALOG["cloud-saas"];
+    const state = createInitialPolicyState(arms.map(arm => arm.id), 10);
+    const first = selectVariantForContext(context, arms, state, { random: random([0.2, 0.8, 0.3, 0.7]), now: () => 10 });
+    const second = selectVariantForContext(context, arms, state, { random: random([0.2, 0.8, 0.3, 0.7]), now: () => 10 });
+    expect(second).toEqual(first);
+    expect(first.usedGlobalPrior).toBe(true);
+  });
+  it("bounds rewards and applies exponential decay", () => {
+    const state = createInitialPolicyState(["a"], 0, 0.5);
+    expect(() => recordReward({ context, armId: "a", reward: -0.1 }, state, { random: () => 0.5, now: () => 0 })).toThrow(RangeError);
+    expect(() => recordReward({ context, armId: "a", reward: 1.1 }, state, { random: () => 0.5, now: () => 0 })).toThrow(RangeError);
+    const next = recordReward({ context, armId: "a", reward: 1, timestamp: 1 }, state, { random: () => 0.5, now: () => 1 });
+    const decayed = recordReward({ context, armId: "a", reward: 0, timestamp: 3 }, next, { random: () => 0.5, now: () => 3 });
+    expect(decayed.contextPosteriors[encodeContextKey(context)].a.alpha).toBeGreaterThan(1);
+    expect(decayed.contextPosteriors[encodeContextKey(context)].a.beta).toBeGreaterThan(1);
+  });
+  it("learns distinct context affinities in a seeded cohort", () => {
+    const ast = BUILTIN_TARGETS["cloud-saas"];
+    const arms = BUILTIN_ARM_CATALOG["cloud-saas"];
+    const result = simulateVisitorCohort(ast, arms, createInitialPolicyState(arms.map(arm => arm.id)), 200, { seed: 7, contexts: [context, other] });
+    expect(result.events).toHaveLength(200);
+    expect(result.conversionRate).toBeGreaterThan(0);
+    const keys = new Set(result.events.map(event => encodeContextKey(event.context)));
+    expect(keys.size).toBe(2);
+    expect(Object.values(result.selections).reduce((a, b) => a + b, 0)).toBe(200);
+    expect(sampleBeta(1, 1, { random: () => 0.5, now: () => 0 })).toBeCloseTo(0.5, 4);
+  });
+});

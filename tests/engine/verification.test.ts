@@ -1,37 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { compileCandidateAST, computePageDiff, verifyCandidate } from "../../src/engine";
-import type { BuildSignals, PageAST } from "../../src/engine";
+import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, compileMutatedAST, createSnapshotStore, diffAST, resolveEffectiveMotionTier, verifyCandidateArm } from "../../src/engine";
+import type { BanditContext, VerificationEnvironment } from "../../src/engine";
 
-const at = "2026-01-02T12:00:00.000Z";
-const signals: BuildSignals = { regional: { regionId: "tokyo", source: "simulated", fetchedAt: at, localTime: "12:00", weather: { observedAt: at, temperatureC: 18, apparentTemperatureC: 18, relativeHumidityPercent: 50, precipitationMm: 0, precipitationProbabilityPercent: 0, weatherCode: 1, windSpeedKph: 10, windGustKph: 15, isDay: true } }, event: { type: "normal-ops", activatedAt: at }, drift: { enabled: false, tickIndex: 0, intervalMs: 5000, seed: 1 } };
-const valid = (): PageAST => compileCandidateAST(signals, { buildId: "build-1", createdAt: at });
-const check = (mutate: (page: PageAST) => void) => { const page = valid(); mutate(page); return verifyCandidate(page, signals); };
+const context: BanditContext = { region: "US", device: "desktop", timeBucket: "day", visitorType: "new", network: "fast", reducedMotionPref: false };
+const env: VerificationEnvironment = { context, prefersReducedMotion: false, performanceTier: "standard", surgeMode: false };
+const ast = BUILTIN_TARGETS["motion-studio"];
+const arm = BUILTIN_ARM_CATALOG["motion-studio"][1];
 
-describe("verification gate", () => {
-  it.each([
-    [(page: PageAST) => { (page as unknown as { schemaVersion: number }).schemaVersion = 0; }, "invalid-ast"],
-    [(page: PageAST) => { page.sections[0].id = page.sections[1].id; }, "invalid-ast"],
-    [(page: PageAST) => { page.sections[1].content.ctas = [{ id: "primary-buy", labelKey: "cta.buy", href: "/other" }]; }, "invalid-ast"],
-    [(page: PageAST) => { page.localization = { ...page.localization, strings: Object.fromEntries(Object.entries(page.localization.strings).filter(([key]) => key !== "hero.heading")) }; }, "invalid-ast"],
-    [(page: PageAST) => { page.sections.find(s => s.id === "tickets")!.content.ctas![0].href = "https://evil.test"; }, "invalid-ast"],
-    [(page: PageAST) => { page.sections.find(s => s.id === "primary-cta")!.content.ctas = []; }, "missing-primary-cta"],
-    [(page: PageAST) => { page.sections.find(s => s.id === "primary-cta")!.visibility = "hidden"; }, "missing-primary-cta"],
-    [(page: PageAST) => { page.designTokens.primaryText = page.designTokens.pageBackground; }, "insufficient-contrast"],
-  ] as const)("rejects invalid candidate with %s", (mutate, code) => expect(check(mutate)).toMatchObject({ passed: false, code }));
-
-  it("rejects a surge candidate above its budget", () => {
-    const surge = compileCandidateAST({ ...signals, event: { type: "traffic-surge", activatedAt: at } }, { buildId: "surge", createdAt: at });
-    surge.sections.find(section => section.visibility === "visible")!.complexityWeight = 100;
-    expect(verifyCandidate(surge, { event: { type: "traffic-surge", activatedAt: at } })).toMatchObject({ passed: false, code: "complexity-budget-exceeded" });
+describe("verification gate, diffs, and snapshots", () => {
+  it("rejects malformed AST, missing CTA, unsafe links, and low contrast", () => {
+    expect(verifyCandidateArm({ ...ast, sections: [{ ...ast.sections[0], id: "" }] }, arm, env).issues.map(issue => issue.code)).toContain("invalid-ast");
+    expect(verifyCandidateArm({ ...ast, primaryCtaId: "missing" }, arm, env).issues.map(issue => issue.code)).toContain("missing-primary-cta");
+    const unsafe = { ...ast, sections: ast.sections.map(section => section.id === ast.primaryCtaId ? { ...section, links: [{ href: "javascript:bad", label: "x" }] } : section) };
+    expect(verifyCandidateArm(unsafe, arm, env).issues.map(issue => issue.code)).toContain("unsafe-link");
+    const contrastArm = { ...arm, themePalette: { ...arm.themePalette, foreground: "#fff", background: "#fff" } };
+    expect(verifyCandidateArm(ast, contrastArm, env).issues.map(issue => issue.code)).toContain("insufficient-contrast");
   });
-
-  it("reports added, removed, changed, and reordered IDs", () => {
-    const previous = valid();
-    const next = valid();
-    next.sections = [...next.sections].reverse();
-    next.sections = next.sections.filter(section => section.id !== "support");
-    next.sections.push({ ...previous.sections[0], id: "new-section" });
-    next.sections.find(section => section.id === "hero")!.priority++;
-    expect(computePageDiff(previous, next)).toMatchObject({ addedSectionIds: ["new-section"], removedSectionIds: ["support"], changedSectionIds: ["hero"], reorderedSectionIds: expect.arrayContaining(["hero"]) });
+  it("enforces reduced-motion and performance budgets", () => {
+    expect(resolveEffectiveMotionTier("full-parallax", { prefersReducedMotion: true })).toBe("static-lite");
+    expect(resolveEffectiveMotionTier("full-parallax", { network: "slow" })).toBe("reduced-motion");
+    expect(verifyCandidateArm(ast, arm, { ...env, prefersReducedMotion: true }).issues.map(issue => issue.code)).toContain("reduced-motion-violation");
+    expect(verifyCandidateArm(ast, arm, { ...env, context: { ...context, network: "slow" }, performanceTier: "constrained", surgeMode: true }).issues.map(issue => issue.code)).toContain("performance-budget-exceeded");
+  });
+  it("reports structural changes and preserves locked sections during compilation", () => {
+    const next = compileMutatedAST(ast, { ...arm, sectionOrder: ["studio-cta", "studio-hero", "studio-proof", "studio-gallery", "studio-scene"] });
+    expect(diffAST(ast, next).changes.some(change => change.kind === "moved")).toBe(true);
+    expect(next.sections.find(section => section.id === "studio-scene")?.locked).toBe(true);
+  });
+  it("saves, gets, finds latest, and immutably rolls back snapshots", () => {
+    let time = 1;
+    const store = createSnapshotStore<{ nested: { value: number } }>({ now: () => time, createId: () => `s${time}` });
+    const first = store.save({ nested: { value: 1 } }); time = 2; const second = store.save({ nested: { value: 2 } });
+    expect(store.get(first.id)).toBe(first); expect(store.latest()).toBe(second);
+    const rolled = store.rollback(first.id)!; rolled.nested.value = 99;
+    expect(store.rollback(first.id)?.nested.value).toBe(1);
+    expect(Object.isFrozen(first.value)).toBe(true);
   });
 });

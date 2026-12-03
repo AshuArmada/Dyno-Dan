@@ -1,0 +1,49 @@
+import "@testing-library/jest-dom/vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS } from "../../src/engine";
+import { applyVariantToDOM, createEngagementTracker, exportPolicyJSON, generateEmbedSnippet, restoreDOMState } from "../../src/sdk";
+import { createInitialPolicyState } from "../../src/engine";
+
+const ast = BUILTIN_TARGETS["motion-studio"];
+const arm = BUILTIN_ARM_CATALOG["motion-studio"][2];
+const env = { context: { region: "US" as const, device: "desktop" as const, timeBucket: "day" as const, visitorType: "new" as const, network: "fast" as const, reducedMotionPref: false }, prefersReducedMotion: false, performanceTier: "standard" as const, surgeMode: false };
+afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
+
+function root() {
+  const node = document.createElement("div");
+  for (const section of ast.sections) {
+    const article = document.createElement("article"); article.dataset.dynoSection = section.id;
+    if (section.locked) article.dataset.dynoLock = "true";
+    if (section.id === "studio-scene") article.append(document.createElement("canvas"));
+    if (section === ast.sections[0]) {
+      const button = document.createElement("button"); button.dataset.dynoCta = "true"; button.textContent = "Action"; article.append(button);
+    }
+    article.append(document.createElement("form")); node.append(article);
+  }
+  document.body.append(node); return node;
+}
+
+describe("portable DOM SDK", () => {
+  it("applies variables and attributes while preserving locked/heavy node identity and rolls back", () => {
+    const host = root(); const locked = host.querySelector("[data-dyno-section=studio-scene]")!; const canvas = locked.querySelector("canvas")!; const form = locked.querySelector("form")!;
+    expect(applyVariantToDOM(host, arm, ast, env).applied).toBe(true);
+    expect(host.style.getPropertyValue("--dyno-bg")).toBe(arm.themePalette.background); expect(host.dataset.dynoMotion).toBe("static-lite");
+    expect((host.querySelector("[data-dyno-section=studio-hero]") as HTMLElement | null)?.style.order).toBe("0");
+    expect(host.querySelector("[data-dyno-section=studio-scene]")).toBe(locked); expect(locked.querySelector("canvas")).toBe(canvas); expect(locked.querySelector("form")).toBe(form);
+    restoreDOMState(host); expect(host.hasAttribute("data-dyno-layout")).toBe(false); expect(host.style.getPropertyValue("--dyno-bg")).toBe("");
+    host.remove();
+  });
+  it("supports session stickiness, secret-free policy export, and safe embed snippets", async () => {
+    const { readStickySelection, writeStickySelection } = await import("../../src/sdk");
+    writeStickySelection({ armId: "a", policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion" }); expect(readStickySelection()?.armId).toBe("a");
+    const json = exportPolicyJSON(createInitialPolicyState(["a"], 0), [arm], ast.siteId); expect(json).not.toContain("apiKey"); expect(JSON.parse(json).linksAreSafe).toBe(true);
+    expect(generateEmbedSnippet({ sdkUrl: 'https://cdn/x"><bad', policyUrl: "https://cdn/p", targetSiteId: ast.siteId })).not.toContain("<bad");
+  });
+  it("disconnects observers and click listeners on tracker stop", () => {
+    const host = root(); const disconnect = vi.fn(); const observe = vi.fn();
+    class FakeObserver { constructor(_callback: IntersectionObserverCallback) {} observe = observe; disconnect = disconnect; unobserve() {} takeRecords() { return []; } }
+    const tracker = createEngagementTracker(host, { intersectionObserver: FakeObserver as unknown as typeof IntersectionObserver, now: () => 123 }); const listener = vi.fn(); tracker.subscribe(listener); tracker.start();
+    expect(observe).toHaveBeenCalled(); const button = host.querySelector("button[data-dyno-cta]")!; button.dispatchEvent(new MouseEvent("click", { bubbles: true })); expect(listener).toHaveBeenCalled(); tracker.stop(); expect(disconnect).toHaveBeenCalled(); const count = listener.mock.calls.length; button.dispatchEvent(new MouseEvent("click", { bubbles: true })); expect(listener).toHaveBeenCalledTimes(count); tracker.stop();
+    host.remove();
+  });
+});
