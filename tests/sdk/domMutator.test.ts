@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS } from "../../src/engine";
-import { applyVariantToDOM, createEngagementTracker, exportPolicyJSON, generateEmbedSnippet, restoreDOMState } from "../../src/sdk";
+import { applyVariantToDOM, createDynoSDK, createEngagementTracker, exportPolicyJSON, generateEmbedSnippet, restoreDOMState } from "../../src/sdk";
 import { createInitialPolicyState } from "../../src/engine";
 
 const ast = BUILTIN_TARGETS["motion-studio"];
@@ -57,5 +57,10 @@ describe("portable DOM SDK", () => {
     const tracker = createEngagementTracker(host, { intersectionObserver: FakeObserver as unknown as typeof IntersectionObserver, now: () => 123 }); const listener = vi.fn(); tracker.subscribe(listener); tracker.start();
     expect(observe).toHaveBeenCalled(); const button = host.querySelector("button[data-dyno-cta]")!; button.dispatchEvent(new MouseEvent("click", { bubbles: true })); expect(listener).toHaveBeenCalled(); tracker.stop(); expect(disconnect).toHaveBeenCalled(); const count = listener.mock.calls.length; button.dispatchEvent(new MouseEvent("click", { bubbles: true })); expect(listener).toHaveBeenCalledTimes(count); tracker.stop();
     host.remove();
+  });
+  it("exposes diagnostics and lifecycle events", () => {
+    const host = root(); const events: string[] = []; const sdk = createDynoSDK({ root: host, ast, environment: env, onEvent: event => events.push(event.type) }); const unsubscribe = sdk.subscribe(event => events.push(`sub:${event.type}`));
+    expect(sdk.applyVariant(arm).applied).toBe(true); sdk.startTracking(); host.querySelector("button[data-dyno-cta]")?.dispatchEvent(new MouseEvent("click", { bubbles: true })); sdk.stop(); unsubscribe();
+    expect(events).toContain("variant-applied"); expect(events).toContain("sub:variant-applied"); expect(events).toContain("engagement"); expect(events).toContain("sdk-restored"); expect(sdk.getDiagnostics().eventCount).toBeGreaterThanOrEqual(3); host.remove();
   });
 });

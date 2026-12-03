@@ -23,4 +23,13 @@ describe("v2 live workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "Custom HTML" })); expect(screen.getByText("Safe HTML editor")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Motion & Parallax Studio/ })); await waitFor(() => expect(screen.getByText("Kinetix 3D & Parallax Studio")).toBeInTheDocument());
   });
+  it("opens the Control Page with origin, telemetry, and policy sections", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Control Page" }));
+    expect(screen.getByText("Visitor request")).toBeInTheDocument();
+    expect(screen.getByText("Runtime telemetry")).toBeInTheDocument();
+    expect(screen.getByText("Context posteriors")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Detect My Location" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/variant-applied|Waiting for SDK activity/)).toBeInTheDocument());
+  });
 });

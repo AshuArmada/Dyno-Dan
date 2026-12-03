@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BanditContext, MutationVariantArm, TargetSiteAST } from "../engine";
-import { createDynoSDK, createEngagementTracker } from "../sdk";
+import { createDynoSDK, type SDKLifecycleEvent } from "../sdk";
 
-interface Props { ast: TargetSiteAST; arm: MutationVariantArm; context: BanditContext; onReward: (reward: 0 | 1) => void; }
+interface Props { ast: TargetSiteAST; arm: MutationVariantArm; context: BanditContext; onReward: (reward: 0 | 1) => void; onSDKEvent?: (event: SDKLifecycleEvent) => void; }
 
-export default function TargetSitePreview({ ast, arm, context, onReward }: Props) {
+export default function TargetSitePreview({ ast, arm, context, onReward, onSDKEvent }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [feedback, setFeedback] = useState("");
   const ordered = useMemo(() => {
@@ -15,13 +15,11 @@ export default function TargetSitePreview({ ast, arm, context, onReward }: Props
     const root = rootRef.current;
     if (!root) return;
     const environment = { context, prefersReducedMotion: context.reducedMotionPref, performanceTier: "standard" as const, surgeMode: false };
-    const sdk = createDynoSDK({ root, ast, environment });
+    const sdk = createDynoSDK({ root, ast, environment, onEvent: onSDKEvent });
     sdk.applyVariant(arm);
     sdk.startTracking();
-    const tracker = createEngagementTracker(root);
-    tracker.start();
-    return () => { tracker.stop(); sdk.stop(); };
-  }, [ast, arm, context]);
+    return () => { sdk.stop(); };
+  }, [ast, arm, context, onSDKEvent]);
   const clickCta = () => { onReward(1); setFeedback("Primary CTA engaged · posterior updated"); };
   return <section className="preview-shell">
     <div className="preview-topline"><div><span className="eyebrow">LIVE TARGET PREVIEW</span><h2>{ast.title}</h2></div><span className="arm-badge">{arm.id}</span></div>

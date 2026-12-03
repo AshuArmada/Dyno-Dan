@@ -41,6 +41,7 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 | **v2-6a. Independent Review** | Full diff review (`codex exec review --base 018ec28`) | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a23c76-27c3-7260-8be1-26abbfcf859c` | `a0042e2` | [v2-stage-06-review.md](evidence/stages/v2-stage-06-review.md) |
 | **v2-6b. Review Fixes** | Fix all 4 P1/P2 findings + add regression assertions | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a23c79-2168-7b03-af09-452565d35c26` | `567fb9b` | [v2-stage-06-fixes.md](evidence/stages/v2-stage-06-fixes.md) |
 | **v2-7. Docs & Release** | Update `README.md`, CI/Pages workflows (Node 24 `5c44bcd`), assemble `EVIDENCE_PACK.md` | `gpt-5.6-luna` | `low` | `workspace-write` | `01a23c7d-a7f4-74e3-af33-51821fe9c573` | `18320e7` | [v2-stage-07-release.md](evidence/stages/v2-stage-07-release.md) |
+| **v2-8. Origin, SDK Diagnostics & Control Page** | Geo-IP/Intl origin detection, SDK `getDiagnostics`/`onEvent`, Control Page | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a23ce0-db2a-7e13-a7f7-8b44b05ed393` / `01a23cea-0740-79f0-a918-055c7e18f105` | *(Stage 8)* | [v2-stage-08-control-origin.md](evidence/stages/v2-stage-08-control-origin.md) |
 
 ### Why This Model & Reasoning-Effort Discipline Matters
 - **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
@@ -64,5 +65,5 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 ## 4. Verified Engineering Results (After Final Edits)
 
 - **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` → **exit `0`** (covering `src/` and `tests/`).
-- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **7 test files passed (7), 21 tests passed (21)** (`contrast.test.ts`: 2, `verification.test.ts`: 4, `siteAst.test.ts`: 3, `bandit.test.ts`: 4, `llmStrategist.test.ts`: 3, `domMutator.test.ts`: 4, `workbench.test.tsx`: 1).
-- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **46 modules transformed, built in `982ms`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
+- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **8 test files passed (8), 26 tests passed (26)** (`contrast.test.ts`: 2, `verification.test.ts`: 4, `siteAst.test.ts`: 3, `bandit.test.ts`: 4, `llmStrategist.test.ts`: 3, `contextSignals.test.ts`: 3, `domMutator.test.ts`: 5, `workbench.test.tsx`: 2).
+- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **47 modules transformed, built in `930ms`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
