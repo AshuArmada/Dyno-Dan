@@ -12,6 +12,7 @@ export function diffAST(before: TargetSiteAST, after: TargetSiteAST): Structural
     if (old.section.heading !== next.section.heading) changes.push({ kind: "content-changed", sectionId: id, field: "heading" });
     if (old.section.text !== next.section.text) changes.push({ kind: "content-changed", sectionId: id, field: "text" });
     if (old.section.kind !== next.section.kind) changes.push({ kind: "content-changed", sectionId: id, field: "kind" });
+    if (old.section.metadata?.collapsed !== true && next.section.metadata?.collapsed === true) changes.push({ kind: "collapsed", sectionId: id, field: "collapsed" });
     if (old.section.links.length !== next.section.links.length || old.section.links.some((link, i) => link.href !== next.section.links[i]?.href || link.label !== next.section.links[i]?.label)) changes.push({ kind: "content-changed", sectionId: id, field: "links" });
   }
   for (const [id, next] of b) if (!a.has(id)) changes.push({ kind: "added", sectionId: id, toIndex: next.index });

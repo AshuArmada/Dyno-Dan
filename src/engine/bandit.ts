@@ -13,6 +13,7 @@ export interface BanditPolicyState { version: number; globalPriors: Readonly<Rec
 export interface BanditDependencies { random: () => number; now: () => number }
 export interface RewardEvent { context: BanditContext; armId: ArmId; reward: number; timestamp?: number }
 export interface VariantSelection { armId: ArmId; contextKey: ContextKey; usedGlobalPrior: boolean }
+const DECAY_UNIT_MS = 60 * 60 * 1000;
 
 export const encodeContextKey = (context: BanditContext): ContextKey => [context.region, context.device, context.timeBucket, context.visitorType, context.network, context.reducedMotionPref ? "reduced" : "motion"].join("|");
 export function createInitialPolicyState(armIds: readonly string[] = [], now = 0, decayFactor = 0.995): BanditPolicyState {
@@ -52,7 +53,7 @@ export function recordReward(event: RewardEvent, state: BanditPolicyState, depen
   if (!Number.isFinite(event.reward) || event.reward < 0 || event.reward > 1) throw new RangeError("Reward must be between 0 and 1.");
   const timestamp = event.timestamp ?? dependencies.now(); const key = encodeContextKey(event.context); const context = { ...(state.contextPosteriors[key] ?? {}) };
   const previous = context[event.armId] ?? state.globalPriors[event.armId] ?? { armId: event.armId, alpha: 1, beta: 1, updatedAt: timestamp };
-  const elapsed = Math.max(0, timestamp - previous.updatedAt); const factor = Math.pow(state.decayFactor, elapsed);
+  const elapsedMs = Math.max(0, timestamp - previous.updatedAt); const factor = Math.pow(state.decayFactor, elapsedMs / DECAY_UNIT_MS);
   context[event.armId] = { armId: event.armId, alpha: Math.max(1e-6, 1 + (previous.alpha - 1) * factor + event.reward), beta: Math.max(1e-6, 1 + (previous.beta - 1) * factor + (1 - event.reward)), updatedAt: timestamp };
   return { ...state, contextPosteriors: { ...state.contextPosteriors, [key]: context } };
 }

@@ -32,7 +32,7 @@ export function compileMutatedAST(ast: TargetSiteAST, arm: MutationVariantArm, _
   const result: (typeof ast.sections[number] | undefined)[] = new Array(ast.sections.length);
   ast.sections.forEach((s, index) => { if (s.locked) result[index] = { ...s, links: s.links.map(link => ({ ...link })), metadata: s.metadata ? { ...s.metadata } : undefined }; });
   const slots = ast.sections.map((s, i) => s.locked ? -1 : i).filter(i => i >= 0);
-  unlocked.forEach((s, n) => { const i = slots[n]; result[i] = { ...s, order: i, heading: arm.copyOverrides?.[`${s.id}.heading`] ?? s.heading, text: arm.copyOverrides?.[`${s.id}.text`] ?? s.text, links: s.links.map(link => ({ ...link })), metadata: s.metadata ? { ...s.metadata } : undefined }; });
+  unlocked.forEach((s, n) => { const i = slots[n]; result[i] = { ...s, order: i, heading: arm.copyOverrides?.[`${s.id}.heading`] ?? s.heading, text: arm.copyOverrides?.[`${s.id}.text`] ?? s.text, links: s.links.map(link => ({ ...link })), metadata: { ...s.metadata, ...(arm.collapsedIds.includes(s.id) ? { collapsed: true } : {}) } }; });
   return { ...ast, sections: result.filter((s): s is NonNullable<typeof s> => !!s).map((s, i) => ({ ...s, order: i })) };
 }
 

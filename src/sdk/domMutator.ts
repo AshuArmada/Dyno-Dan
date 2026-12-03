@@ -18,6 +18,15 @@ export function applyVariantToDOM(root: HTMLElement, arm: MutationVariantArm, as
   const p = arm.themePalette;
   for (const [property, value] of [["--dyno-bg", p.background], ["--dyno-fg", p.foreground], ["--dyno-accent", p.accent], ["--dyno-cta-bg", p.ctaBackground], ["--dyno-cta-fg", p.ctaForeground], ["--dyno-density", arm.density], ["--dyno-layout", arm.layoutMode]]) setStyle(state, root, property, value);
   setAttribute(state, root, "data-dyno-layout", arm.layoutMode); setAttribute(state, root, "data-dyno-motion", verified.effectiveMotionTier ?? arm.motionTier); setAttribute(state, root, "data-dyno-cta-placement", arm.ctaPlacement);
+  const firstSection = root.querySelector<HTMLElement>("[data-dyno-section]");
+  const host = firstSection?.parentElement ?? root;
+  if (!host.matches("[data-dyno-lock], form, canvas, video")) {
+    const display = getComputedStyle(host).display || host.style.display;
+    if (!["flex", "inline-flex", "grid", "inline-grid"].includes(display)) {
+      setStyle(state, host, "display", "flex");
+      setStyle(state, host, "flex-direction", "column");
+    }
+  }
   const order = new Map(arm.sectionOrder.map((id, index) => [id, index]));
   for (const section of ast.sections) {
     if (section.locked) continue;

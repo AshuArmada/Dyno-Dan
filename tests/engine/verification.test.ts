@@ -26,6 +26,8 @@ describe("verification gate, diffs, and snapshots", () => {
     const next = compileMutatedAST(ast, { ...arm, sectionOrder: ["studio-cta", "studio-hero", "studio-proof", "studio-gallery", "studio-scene"] });
     expect(diffAST(ast, next).changes.some(change => change.kind === "moved")).toBe(true);
     expect(next.sections.find(section => section.id === "studio-scene")?.locked).toBe(true);
+    const collapsed = compileMutatedAST(ast, { ...arm, collapsedIds: ["studio-proof"] });
+    expect(diffAST(ast, collapsed).changes).toContainEqual({ kind: "collapsed", sectionId: "studio-proof", field: "collapsed" });
   });
   it("saves, gets, finds latest, and immutably rolls back snapshots", () => {
     let time = 1;

@@ -16,14 +16,16 @@ describe("contextual Thompson bandit", () => {
     expect(second).toEqual(first);
     expect(first.usedGlobalPrior).toBe(true);
   });
-  it("bounds rewards and applies exponential decay", () => {
+  it("bounds rewards and applies time-scaled exponential decay", () => {
     const state = createInitialPolicyState(["a"], 0, 0.5);
     expect(() => recordReward({ context, armId: "a", reward: -0.1 }, state, { random: () => 0.5, now: () => 0 })).toThrow(RangeError);
     expect(() => recordReward({ context, armId: "a", reward: 1.1 }, state, { random: () => 0.5, now: () => 0 })).toThrow(RangeError);
-    const next = recordReward({ context, armId: "a", reward: 1, timestamp: 1 }, state, { random: () => 0.5, now: () => 1 });
-    const decayed = recordReward({ context, armId: "a", reward: 0, timestamp: 3 }, next, { random: () => 0.5, now: () => 3 });
-    expect(decayed.contextPosteriors[encodeContextKey(context)].a.alpha).toBeGreaterThan(1);
-    expect(decayed.contextPosteriors[encodeContextKey(context)].a.beta).toBeGreaterThan(1);
+    const next = recordReward({ context, armId: "a", reward: 1, timestamp: 0 }, state, { random: () => 0.5, now: () => 0 });
+    const shortInterval = recordReward({ context, armId: "a", reward: 0, timestamp: 10_000 }, next, { random: () => 0.5, now: () => 10_000 });
+    expect(shortInterval.contextPosteriors[encodeContextKey(context)].a.alpha).toBeGreaterThan(1.99);
+    const longInterval = recordReward({ context, armId: "a", reward: 0, timestamp: 30 * 24 * 60 * 60 * 1000 }, next, { random: () => 0.5, now: () => 30 * 24 * 60 * 60 * 1000 });
+    expect(longInterval.contextPosteriors[encodeContextKey(context)].a.alpha).toBeLessThan(1.1);
+    expect(longInterval.contextPosteriors[encodeContextKey(context)].a.beta).toBeGreaterThan(1.9);
   });
   it("learns distinct context affinities in a seeded cohort", () => {
     const ast = BUILTIN_TARGETS["cloud-saas"];

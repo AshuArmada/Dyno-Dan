@@ -31,6 +31,18 @@ describe("portable DOM SDK", () => {
     expect((host.querySelector("[data-dyno-section=studio-hero]") as HTMLElement | null)?.style.order).toBe("0");
     expect(host.querySelector("[data-dyno-section=studio-scene]")).toBe(locked); expect(locked.querySelector("canvas")).toBe(canvas); expect(locked.querySelector("form")).toBe(form);
     restoreDOMState(host); expect(host.hasAttribute("data-dyno-layout")).toBe(false); expect(host.style.getPropertyValue("--dyno-bg")).toBe("");
+    expect(host.style.display).toBe(""); expect(host.style.flexDirection).toBe("");
+    host.remove();
+  });
+  it("makes a block-layout section host orderable and restores its layout", () => {
+    const host = root();
+    expect(host.style.display).toBe("");
+    expect(applyVariantToDOM(host, arm, ast, env).applied).toBe(true);
+    expect(host.style.display).toBe("flex");
+    expect(host.style.flexDirection).toBe("column");
+    restoreDOMState(host);
+    expect(host.style.display).toBe("");
+    expect(host.style.flexDirection).toBe("");
     host.remove();
   });
   it("supports session stickiness, secret-free policy export, and safe embed snippets", async () => {

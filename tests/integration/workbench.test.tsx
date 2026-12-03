@@ -11,6 +11,8 @@ describe("v2 live workbench", () => {
     const lockedBefore = () => container.querySelector('[data-dyno-section="studio-scene"]');
     fireEvent.click(screen.getByRole("button", { name: "Online Store" })); expect(screen.getByText("NordCraft Mechanical Store")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Motion & Parallax Studio/ })); await waitFor(() => expect(screen.getByText("Kinetix 3D & Parallax Studio")).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText("reducedMotionPref"), { target: { value: "true" } });
+    expect(container.querySelector('[data-dyno-motion="full-parallax"]')).toBeNull();
     const locked = lockedBefore(); expect(locked).not.toBeNull();
     for (const name of ["User A", "User B", "User C"]) fireEvent.click(screen.getByRole("button", { name: new RegExp(name) }));
     expect(lockedBefore()).toBe(locked);
