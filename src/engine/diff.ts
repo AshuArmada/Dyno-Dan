@@ -1,37 +1,19 @@
-import type { PageAST, SectionNode } from "./ast";
-
-export interface PageDiff {
-  addedSectionIds: string[];
-  removedSectionIds: string[];
-  changedSectionIds: string[];
-  reorderedSectionIds: string[];
-  highlights: string[];
-  humanReadableHighlights: string[];
-}
-
-function stableSectionValue(section: SectionNode): string {
-  return JSON.stringify({ ...section, content: { ...section.content, ctas: section.content.ctas ?? [] } });
-}
-
-export function computePageDiff(previous: PageAST | null | undefined, next: PageAST): PageDiff {
-  const previousSections = previous?.sections ?? [];
-  const previousById = new Map(previousSections.map(section => [section.id, section]));
-  const nextById = new Map(next.sections.map(section => [section.id, section]));
-  const addedSectionIds = next.sections.filter(section => !previousById.has(section.id)).map(section => section.id);
-  const removedSectionIds = previousSections.filter(section => !nextById.has(section.id)).map(section => section.id);
-  const changedSectionIds = next.sections.filter(section => {
-    const earlier = previousById.get(section.id);
-    return earlier !== undefined && stableSectionValue(earlier) !== stableSectionValue(section);
-  }).map(section => section.id);
-  const prevCommonOrder = previousSections.filter(section => nextById.has(section.id)).map(section => section.id);
-  const nextCommonOrder = next.sections.filter(section => previousById.has(section.id)).map(section => section.id);
-  const reorderedSectionIds = nextCommonOrder.filter((id, index) => prevCommonOrder[index] !== id);
-  const highlights = [
-    ...(addedSectionIds.length ? [`Added ${addedSectionIds.join(", ")}.`] : []),
-    ...(removedSectionIds.length ? [`Removed ${removedSectionIds.join(", ")}.`] : []),
-    ...(changedSectionIds.length ? [`Updated ${changedSectionIds.join(", ")}.`] : []),
-    ...(reorderedSectionIds.length ? [`Reordered ${reorderedSectionIds.join(", ")}.`] : []),
-    ...(!previous ? ["Created the initial page build."] : []),
-  ];
-  return { addedSectionIds, removedSectionIds, changedSectionIds, reorderedSectionIds, highlights, humanReadableHighlights: highlights };
+import type { TargetSiteAST } from "./siteAst";
+export type StructuralChangeKind = "added" | "removed" | "moved" | "collapsed" | "content-changed" | "lock-changed";
+export interface StructuralChange { kind: StructuralChangeKind; sectionId: string; fromIndex?: number; toIndex?: number; field?: string }
+export interface StructuralDiff { fromVersion: number; toVersion: number; changes: StructuralChange[] }
+export function diffAST(before: TargetSiteAST, after: TargetSiteAST): StructuralDiff {
+  const changes: StructuralChange[] = []; const a = new Map(before.sections.map((section, index) => [section.id, { section, index }])); const b = new Map(after.sections.map((section, index) => [section.id, { section, index }]));
+  for (const [id, old] of a) {
+    const next = b.get(id);
+    if (!next) { changes.push({ kind: "removed", sectionId: id, fromIndex: old.index }); continue; }
+    if (old.index !== next.index) changes.push({ kind: "moved", sectionId: id, fromIndex: old.index, toIndex: next.index });
+    if (old.section.locked !== next.section.locked) changes.push({ kind: "lock-changed", sectionId: id });
+    if (old.section.heading !== next.section.heading) changes.push({ kind: "content-changed", sectionId: id, field: "heading" });
+    if (old.section.text !== next.section.text) changes.push({ kind: "content-changed", sectionId: id, field: "text" });
+    if (old.section.kind !== next.section.kind) changes.push({ kind: "content-changed", sectionId: id, field: "kind" });
+    if (old.section.links.length !== next.section.links.length || old.section.links.some((link, i) => link.href !== next.section.links[i]?.href || link.label !== next.section.links[i]?.label)) changes.push({ kind: "content-changed", sectionId: id, field: "links" });
+  }
+  for (const [id, next] of b) if (!a.has(id)) changes.push({ kind: "added", sectionId: id, toIndex: next.index });
+  return { fromVersion: before.version, toVersion: after.version, changes };
 }
