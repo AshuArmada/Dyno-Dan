@@ -7,3 +7,6 @@ export function writeSessionSelection(selection: SessionSelection): boolean { tr
 export function clearSessionSelection(): void { try { storage()?.removeItem(key); } catch { /* blocked storage is safe to ignore */ } }
 export const getSessionSelection = readSessionSelection;
 export const setSessionSelection = writeSessionSelection;
+export const readStickySelection = readSessionSelection;
+export const writeStickySelection = writeSessionSelection;
+export const clearStickySelection = clearSessionSelection;
