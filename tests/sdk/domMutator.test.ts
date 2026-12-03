@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS } from "../../src/engine";
-import { applyVariantToDOM, createDynoSDK, createEngagementTracker, exportPolicyJSON, generateEmbedSnippet, restoreDOMState } from "../../src/sdk";
+import { applyVariantToDOM, createDynoSDK, createEngagementTracker, exportPolicyJSON, generateEmbedSnippet, restoreDOMState, savePersistedSiteState, loadPersistedSiteState, clearPersistedSiteState } from "../../src/sdk";
 import { createInitialPolicyState } from "../../src/engine";
 
 const ast = BUILTIN_TARGETS["motion-studio"];
@@ -50,6 +50,22 @@ describe("portable DOM SDK", () => {
     writeStickySelection({ armId: "a", policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion" }); expect(readStickySelection()?.armId).toBe("a");
     const json = exportPolicyJSON(createInitialPolicyState(["a"], 0), [arm], ast.siteId); expect(json).not.toContain("apiKey"); expect(JSON.parse(json).linksAreSafe).toBe(true);
     expect(generateEmbedSnippet({ sdkUrl: 'https://cdn/x"><bad', policyUrl: "https://cdn/p", targetSiteId: ast.siteId })).not.toContain("<bad");
+  });
+  it("persists validated per-site state and never stores credentials", () => {
+    localStorage.clear();
+    const state = { version: 1, siteId: ast.siteId, arms: [arm], policy: createInitialPolicyState([arm.id], 10), evolvedCount: 2, updatedAt: 20 };
+    expect(savePersistedSiteState(state)).toBe(true);
+    expect(loadPersistedSiteState(ast.siteId)).toEqual(state);
+    expect(localStorage.getItem(`dyno-dan-site:${ast.siteId}`)).not.toContain("apiKey");
+    expect(localStorage.getItem(`dyno-dan-site:${ast.siteId}`)).not.toContain("secret");
+    expect(savePersistedSiteState({ ...state, apiKey: "should-not-persist" } as typeof state)).toBe(false);
+    clearPersistedSiteState(ast.siteId); expect(loadPersistedSiteState(ast.siteId)).toBeUndefined();
+  });
+  it("ignores corrupt or invalid persisted JSON safely", () => {
+    const key = `dyno-dan-site:${ast.siteId}`;
+    localStorage.setItem(key, "{"); expect(loadPersistedSiteState(ast.siteId)).toBeUndefined();
+    localStorage.setItem(key, JSON.stringify({ version: 1, siteId: ast.siteId, arms: [{ id: "bad" }], policy: {}, evolvedCount: 0, updatedAt: 1 }));
+    expect(loadPersistedSiteState(ast.siteId)).toBeUndefined();
   });
   it("disconnects observers and click listeners on tracker stop", () => {
     const host = root(); const disconnect = vi.fn(); const observe = vi.fn();

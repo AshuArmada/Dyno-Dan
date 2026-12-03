@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/ui/App";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); localStorage.clear(); });
 
 describe("v2 live workbench", () => {
   it("switches targets/personas, runs cohorts and AI evolution, and exercises all guardrails", async () => {
@@ -31,5 +31,19 @@ describe("v2 live workbench", () => {
     expect(screen.getByText("Context posteriors")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Detect My Location" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/variant-applied|Waiting for SDK activity/)).toBeInTheDocument());
+  });
+  it("breeds an arm, restores saved policy after remount, and reset clears site persistence", async () => {
+    const first = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Breed New Variant (Genetic)" }));
+    await waitFor(() => expect(screen.getByText(/Verification Gate:/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText(/-evolved-/).length).toBeGreaterThanOrEqual(1));
+    expect(localStorage.getItem("dyno-dan-site:cloud-saas")).not.toBeNull();
+    first.unmount();
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText(/-evolved-/).length).toBeGreaterThanOrEqual(1));
+    fireEvent.click(screen.getByRole("button", { name: "Control Page" }));
+    expect(screen.getByText(/Persisted locally/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reset Policy" }));
+    expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBeNull();
   });
 });
