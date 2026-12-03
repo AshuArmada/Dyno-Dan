@@ -3,7 +3,7 @@
 **Repository:** `git@github.com:AshuArmada/Dyno-Dan.git` (Apache-2.0 [LICENSE](LICENSE) preserved)  
 **Product:** Guardrail-Protected, Two-Brain Autonomous Website Optimization Engine & Drop-In DOM SDK  
 **Codex CLI Version:** `codex-cli 0.173.0`  
-**Expected Live URL (GitHub Pages):** `https://ashuarmada.github.io/Dyno-Dan/` *(configured in [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml) with `base: "./"`; becomes active after pushing `main` and setting GitHub Pages Source = GitHub Actions)*  
+**Live URL (GitHub Pages):** https://ashuarmada.github.io/Dyno-Dan/ *(verified HTTP `200`, deployed via [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml))*  
 **Runnable Local Release:** `npm install && npm run dev` (or `npm run build` → portable static `dist/`)
 
 ---
@@ -40,7 +40,7 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 | **v2-5. Test Matrix** | 7 deterministic suites covering engine, bandit convergence, parser, strategist, SDK & UI | `gpt-5.6-luna` | `medium` → `low` | `workspace-write` | `01a23c6c-f554-7e81-ae3c-61bfebbd97bf` / `01a23c74-d83b-76f0-bb0e-8cffbed7adca` | `62f6fcf` | [v2-stage-05-tests.md](evidence/stages/v2-stage-05-tests.md) |
 | **v2-6a. Independent Review** | Full diff review (`codex exec review --base 018ec28`) | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a23c76-27c3-7260-8be1-26abbfcf859c` | `a0042e2` | [v2-stage-06-review.md](evidence/stages/v2-stage-06-review.md) |
 | **v2-6b. Review Fixes** | Fix all 4 P1/P2 findings + add regression assertions | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a23c79-2168-7b03-af09-452565d35c26` | `567fb9b` | [v2-stage-06-fixes.md](evidence/stages/v2-stage-06-fixes.md) |
-| **v2-7. Docs & Release** | Update `README.md`, verify CI/Pages workflows, assemble `EVIDENCE_PACK.md` | `gpt-5.6-luna` | `low` | `workspace-write` | `01a23c7d-a7f4-74e3-af33-51821fe9c573` | *(Stage 7)* | [v2-stage-07-release.md](evidence/stages/v2-stage-07-release.md) |
+| **v2-7. Docs & Release** | Update `README.md`, CI/Pages workflows (Node 24 `5c44bcd`), assemble `EVIDENCE_PACK.md` | `gpt-5.6-luna` | `low` | `workspace-write` | `01a23c7d-a7f4-74e3-af33-51821fe9c573` | `18320e7` | [v2-stage-07-release.md](evidence/stages/v2-stage-07-release.md) |
 
 ### Why This Model & Reasoning-Effort Discipline Matters
 - **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
