@@ -1,435 +1,412 @@
-# PulseMorph (Dyno-Dan) — System Specification
+# Dyno-Dan v2 — System Specification & Contracts
 
-**Stage:** 1 — Discovery, System Spec & AST Contract  
-**Product:** Live Event, Festival & Ticketing Portal  
-**Status:** Design contract for implementation
+## 1. Product Vision & Two-Brain Architecture
 
-## 1. Product Overview & Live-Demo Value
+Dyno-Dan (PulseMorph v2) is a universal, guardrail-protected website optimization engine and drop-in DOM SDK. It adapts layout, visual style, section priority, CTA placement, and motion to visitor context and observed engagement. The v2 architecture replaces the v1 festival demo with a reusable engine, SDK, adapters, and workbench.
 
-PulseMorph is a ticketing portal that recompiles its page structure, component priority, localization, and visual tokens when regional conditions or event signals change. Each candidate rebuild passes a Verification Gate before promotion. If it fails, the engine rejects it and restores the last healthy snapshot.
+### Brain 2: Real-time Contextual Bandit
 
-The live demo has two connected views:
+Brain 2 selects an already verified mutation arm for each visitor in under 2 ms. It runs client-side, requires no server rebuilds, and reads policy weights from a CDN-delivered or locally supplied JSON policy.
 
-- **Live Host Page:** A festival and ticketing page rendered from the currently promoted Page AST. Its sections, order, visibility, locale, currency, units, and visual treatment reflect the active signals.
-- **Signal Simulator & Rebuild Inspector:** A split-screen control panel for choosing a region, injecting an event, starting or stopping autonomous drift, and triggering a deliberate bad mutation. The inspector shows the current signals, build number, accepted or rejected result, audit history, and structural diff from the previous build.
+The contextual Thompson Sampling bandit:
 
-A region or event change requests a deterministic rebuild. The UI displays only a promoted, verified build; rejected candidates are visible in the audit trail and do not replace the last healthy page.
+- Uses anonymous, bucketed visitor context to choose among eligible arms.
+- Keeps a visitor’s choice stable for the session with `sessionStorage`.
+- Updates arm posteriors from engagement rewards.
+- Applies exponential decay so recent outcomes can outweigh stale data.
+- Uses safe global priors and cold-start defaults when a context has little or no data.
+- Supports injected clock and PRNG dependencies for deterministic tests.
+- Never selects an arm that has not passed the Verification Gate.
 
-## 2. Tech Stack & Directory Layout
+Policy JSON is versioned and validated at load time. Invalid, missing, or stale policy data falls back to safe defaults; it must not block the base site from rendering.
 
-- **Vite**, **React**, and **TypeScript** with `strict: true`.
-- **Vitest** for unit and integration tests.
-- `src/engine/` contains pure, framework-agnostic TypeScript. It owns the AST, compiler rules, WCAG calculations, verification gate, diff generation, and snapshot/rollback store. It must not import React or browser DOM APIs.
-- `src/adapters/` contains external signal fetching and deterministic offline fallbacks.
-- `src/ui/` contains the React live host page and the Signal Simulator & Rebuild Inspector.
-- `tests/` contains unit and integration coverage for compiler rules, guardrails, rollback, adapters, and UI-driven rebuild flows.
+### Brain 1: Async Mutation Strategist
 
-```text
-src/
-  engine/
-    ast.ts
-    compiler.ts
-    rules.ts
-    contrast.ts
-    verification.ts
-    diff.ts
-    snapshots.ts
-    signals.ts
-  adapters/
-    openMeteo.ts
-    regionPresets.ts
-    fallbackSignals.ts
-  ui/
-    App.tsx
-    HostPage.tsx
-    SignalSimulator.tsx
-    RebuildInspector.tsx
-    components/
-tests/
-  engine/
-  adapters/
-  integration/
-  ui/
-```
+Brain 1 proposes new mutation plans asynchronously and on demand. It does not participate in the real-time selection path.
 
-The paths are a proposed initial layout; modules may be grouped differently while preserving these ownership boundaries. Rendering must use ordinary typed React components and text nodes. Do not use `dangerouslySetInnerHTML`, `eval`, or unsanitized dynamic HTML injection.
+The strategist supports:
 
-## 3. Signal Schema
+1. **BYO model endpoint:** an OpenAI-compatible or Ollama endpoint, configured by the user. Credentials remain in memory for the session and must not be persisted to local storage, session storage, policy JSON, telemetry, or logs.
+2. **Zero-key fallback:** a deterministic, telemetry-aware local strategist that produces useful plans and plain-English UX insights without a model key or network request.
 
-### Region presets
+Each strategist response contains a strict JSON Mutation Plan and a plain-English UX insight. The response must be schema-validated, compiled into a candidate arm, and passed through the Verification Gate before it can enter the active Bandit arm pool or render. Malformed, unsafe, or rejected output is discarded and cannot alter the site.
 
-The initial region selector contains Tokyo, Mumbai, London, New York, and Berlin. Each preset provides stable coordinates and locale metadata. Local time is derived using the preset’s IANA timezone.
+The strategist may use aggregated, anonymous engagement signals. It must not receive direct identifiers or raw credentials.
 
-| Region ID | Display name | Coordinates | Timezone | Locale | Currency | Temperature |
-| --- | --- | --- | --- | --- | --- | --- |
-| `tokyo` | Tokyo | 35.6762, 139.6503 | `Asia/Tokyo` | `ja-JP` | `JPY` | `celsius` |
-| `mumbai` | Mumbai | 19.0760, 72.8777 | `Asia/Kolkata` | `en-IN` | `INR` | `celsius` |
-| `london` | London | 51.5072, -0.1276 | `Europe/London` | `en-GB` | `GBP` | `celsius` |
-| `new-york` | New York | 40.7128, -74.0060 | `America/New_York` | `en-US` | `USD` | `fahrenheit` |
-| `berlin` | Berlin | 52.5200, 13.4050 | `Europe/Berlin` | `de-DE` | `EUR` | `celsius` |
+### Ownership boundaries
 
-### Signal types
+- `src/engine/`: framework-agnostic pure TypeScript for the AST, parser contracts, mutation compilation, bandit, motion governor, contrast calculation, verification, diffing, and snapshots. No React or DOM imports.
+- `src/sdk/`: lightweight browser runtime for applying verified arms, tracking engagement, session stickiness, and exporting an embed snippet or policy JSON.
+- `src/adapters/`: strategist providers, deterministic fallback strategist, and visitor context helpers.
+- `src/ui/`: React workbench for built-in targets, safe Custom HTML mode, persona comparison, cohort simulation, and bandit/strategist inspection.
+
+## 2. Multi-Site Targets & Safe Custom HTML Ingestion
+
+### Built-in targets
+
+The workbench provides three representative targets with distinct content and layouts:
+
+| ID | Display name | Characteristics |
+| --- | --- | --- |
+| `cloud-saas` | Acme Edge Cloud | Cloud SaaS landing page with hero, features, proof, pricing, and primary CTA. |
+| `online-store` | NordCraft Mechanical Store | Product-oriented storefront with gallery, product proof, pricing, and purchase CTA. |
+| `motion-studio` | Kinetix 3D & Parallax Studio | Motion-led studio landing page with a locked heavy scene that must remain mounted and intact. |
+
+Each target is represented as a typed `TargetSiteAST`; target-specific content is data, not engine logic.
+
+### Safe Custom HTML Ingestion
+
+Custom HTML input is parsed into typed `SiteSection` nodes using a safe parser. The parser may use `DOMParser` in an adapter or a token parser, but the engine-facing result is plain data. It must never render input by assigning `innerHTML`, using `dangerouslySetInnerHTML`, calling `eval`, or injecting raw HTML.
+
+The parser:
+
+- Extracts recognized semantic sections: `hero`, `features`, `proof`, `pricing`, `gallery`, `cta`, and `locked-scene`.
+- Preserves safe text and supported semantic attributes as data; it does not preserve executable markup.
+- Allows only safe links: fragment links (`#...`), same-site relative paths (`/...`), and `https:` URLs.
+- Rejects or strips `javascript:`, `data:`, `vbscript:`, protocol-relative URLs, event-handler attributes, scripts, and unsupported embedded content.
+- Marks heavy or stateful containers as locked. A locked section is not reordered, replaced, or remounted.
+- Returns structured parse errors or warnings for unsupported input rather than silently trusting it.
+
+## 3. Visitor Context Vector & Simulated Personas
+
+Context is anonymous and bucketed. No direct identifiers are part of the bandit context.
 
 ```ts
-export type RegionId =
-  | "tokyo"
-  | "mumbai"
-  | "london"
-  | "new-york"
-  | "berlin";
+export type Region = "RU" | "IN" | "US" | "DE" | "JP";
+export type Device = "desktop" | "mobile";
+export type TimeBucket = "day" | "night";
+export type VisitorType = "new" | "returning";
+export type Network = "fast" | "slow";
 
-export type EventType =
-  | "normal-ops"
-  | "flash-drop"
-  | "severe-weather-alert"
-  | "traffic-surge"
-  | "regional-holiday";
-
-export type TemperatureUnit = "celsius" | "fahrenheit";
-export type SignalSource = "live" | "offline-fallback" | "simulated";
-
-export interface RegionPreset {
-  id: RegionId;
-  name: string;
-  latitude: number;
-  longitude: number;
-  timeZone: string;
-  locale: string;
-  currency: "JPY" | "INR" | "GBP" | "USD" | "EUR";
-  temperatureUnit: TemperatureUnit;
-}
-
-export interface WeatherSignal {
-  observedAt: string;
-  temperatureC: number;
-  apparentTemperatureC: number;
-  relativeHumidityPercent: number;
-  precipitationMm: number;
-  precipitationProbabilityPercent: number;
-  weatherCode: number;
-  windSpeedKph: number;
-  windGustKph: number;
-  isDay: boolean;
-}
-
-export interface RegionalSignal {
-  regionId: RegionId;
-  source: SignalSource;
-  fetchedAt: string;
-  localTime: string;
-  weather: WeatherSignal;
-}
-
-export interface EventSignal {
-  type: EventType;
-  activatedAt: string;
-  /** Optional event-specific value, such as a drop label or holiday name. */
-  label?: string;
-}
-
-export interface DriftTickState {
-  enabled: boolean;
-  tickIndex: number;
-  intervalMs: number;
-  startedAt?: string;
-  lastTickAt?: string;
-  seed: number;
-}
-
-export type FaultType =
-  | "remove-primary-cta"
-  | "break-contrast"
-  | "invalidate-ast"
-  | "exceed-complexity-budget";
-
-export interface FaultInjection {
-  type: FaultType;
-  requestedAt: string;
-}
-
-export interface BuildSignals {
-  regional: RegionalSignal;
-  event: EventSignal;
-  drift: DriftTickState;
-  fault?: FaultInjection;
+export interface BanditContext {
+  region: Region;
+  device: Device;
+  timeBucket: TimeBucket;
+  visitorType: VisitorType;
+  network: Network;
+  reducedMotionPref: boolean;
 }
 ```
 
-The weather adapter requests Open‑Meteo current conditions for temperature, apparent temperature, relative humidity, precipitation, precipitation probability, weather code, wind speed, wind gusts, and day/night status. The adapter supplies the region’s timezone and converts timestamps to `localTime`. Open‑Meteo exposes these current-condition fields and timezone settings in its [Weather Forecast API documentation](https://open-meteo.com/en/docs).
+The comparison personas are fixed presets:
 
-If the request fails, times out, or returns invalid data, the adapter returns deterministic per-region fallback weather with `source: "offline-fallback"`. Fallback values are fixed by region; tests may inject a fixed clock for reproducible timestamps. No rebuild may depend on a successful network request.
+| Persona | Region | Device | Time | Visitor | Network |
+| --- | --- | --- | --- | --- | --- |
+| User A | RU | desktop | night | new | fast |
+| User B | IN | mobile | day | new | slow |
+| User C | IN | desktop | day | returning | fast |
 
-`EventSignal` is a single active event. `normal-ops` is the baseline; the other four types are explicit simulator triggers. `regional-holiday` is injected with an optional label and does not require a live holiday service.
+Each persona has `reducedMotionPref: boolean`, configurable in the workbench. Users can also set every context field through custom controls.
 
-When drift is enabled, the controller advances `tickIndex` at `intervalMs` and derives simulated changes from `seed` plus `tickIndex`. The same seed and starting signals must produce the same sequence. Stopping drift or unmounting its controller must clear its timer.
+The Visitor Cohort Simulator runs 50 or 200 simulated visitors. It uses an injectable seed and clock and generates deterministic context and reward outcomes for a given configuration. Segment conversion affinities must differ realistically enough for a suitable arm to outperform others across relevant contexts, allowing posterior updates and convergence to be visible in the workbench. The simulator reports selections, rewards, conversion rate, and posterior changes by context and arm.
 
-## 4. Page AST Contract
+## 4. Exact TypeScript Contracts (`src/engine/`)
 
-The AST is data, not markup. `SectionContent` carries typed presentation data and localization keys; it cannot contain raw HTML. The engine compiles a fresh candidate AST from base content and signals, then sends that candidate through the Verification Gate.
+The following contracts define the public engine boundary. Implementations may add internal helpers but must preserve these exported shapes and semantics.
+
+### Site AST
 
 ```ts
-export type HexColor = `#${string}`;
-
 export type SectionKind =
-  | "status-banner"
   | "hero"
-  | "countdown"
-  | "event-lineup"
-  | "ticket-inventory"
-  | "primary-cta"
-  | "weather-advisory"
-  | "travel-checklist"
-  | "venue-info"
-  | "regional-highlights"
-  | "promotions"
-  | "support";
+  | "features"
+  | "proof"
+  | "pricing"
+  | "gallery"
+  | "cta"
+  | "locked-scene";
 
-export type LayoutSlot =
-  | "alert"
-  | "hero"
-  | "primary"
-  | "secondary"
-  | "footer";
-
-export type SectionVisibility = "visible" | "collapsed" | "hidden";
-export type MotionPreference = "full" | "reduced";
-
-export interface CallToAction {
-  id: string;
-  labelKey: string;
-  /** A same-origin path beginning with `/`; external URLs are not valid CTA targets. */
+export interface SafeLink {
   href: string;
+  label: string;
 }
 
-export interface SectionContent {
-  headingKey: string;
-  bodyKey?: string;
-  ctas?: CallToAction[];
-  /** Optional stable content identifier, never an HTML string. */
-  contentKey?: string;
-}
-
-export interface SectionNode {
+export interface SiteSection {
   id: string;
   kind: SectionKind;
-  slot: LayoutSlot;
-  /** Lower values have higher priority; ties are resolved by id, ascending. */
-  priority: number;
-  visibility: SectionVisibility;
-  /** `collapsed` renders a compact summary; `hidden` is omitted from the page. */
-  content: SectionContent;
-  /** Non-negative integer used by the complexity budget. */
-  complexityWeight: number;
-  motion: MotionPreference;
+  heading?: string;
+  text?: string;
+  links: SafeLink[];
+  locked: boolean;
+  required?: boolean;
+  order: number;
+  metadata?: Readonly<Record<string, string | number | boolean>>;
 }
 
-export interface DesignTokens {
-  colorScheme: "light" | "dark";
-  colorSchemeReason: "day" | "night" | "event" | "weather" | "surge";
-  pageBackground: HexColor;
-  surfaceBackground: HexColor;
-  primaryText: HexColor;
-  secondaryText: HexColor;
-  primaryActionBackground: HexColor;
-  primaryActionText: HexColor;
-  alertBackground: HexColor;
-  alertText: HexColor;
-  fontFamily: string;
-  baseFontSizePx: number;
-  density: "comfortable" | "compact";
-  motion: MotionPreference;
-}
-
-export interface LocalizationData {
-  locale: string;
-  currency: "JPY" | "INR" | "GBP" | "USD" | "EUR";
-  temperatureUnit: TemperatureUnit;
-  strings: Readonly<Record<string, string>>;
-  /** IANA timezone used for local event and support-time display. */
-  timeZone: string;
-}
-
-export interface PageAST {
-  schemaVersion: 1;
-  pageId: "dyno-dan-live";
-  buildId: string;
-  createdAt: string;
-  regionId: RegionId;
-  eventType: EventType;
+export interface TargetSiteAST {
+  siteId: string;
+  title: string;
+  sections: SiteSection[];
   primaryCtaId: string;
-  sections: SectionNode[];
-  designTokens: DesignTokens;
-  localization: LocalizationData;
-}
-
-export type AuditOutcome = "promoted" | "rejected" | "rolled-back";
-
-export type RejectionCode =
-  | "invalid-ast"
-  | "missing-primary-cta"
-  | "insufficient-contrast"
-  | "complexity-budget-exceeded"
-  | "compiler-error";
-
-export interface RebuildAuditEntry {
-  id: string;
-  timestamp: string;
-  candidateBuildId: string;
-  previousHealthyBuildId?: string;
-  outcome: AuditOutcome;
-  reasonCode?: RejectionCode;
-  reason: string;
-  signalSummary: {
-    regionId: RegionId;
-    eventType: EventType;
-    driftTickIndex: number;
-  };
-  diffSummary: {
-    addedSectionIds: string[];
-    removedSectionIds: string[];
-    changedSectionIds: string[];
-    reorderedSectionIds: string[];
-  };
-}
-
-export interface BuildSnapshot {
-  buildId: string;
-  buildNumber: number;
-  createdAt: string;
-  page: PageAST;
-  signals: BuildSignals;
-  /** True only for the currently promoted healthy snapshot. */
-  healthy: boolean;
+  source: "builtin" | "custom-html";
+  version: number;
 }
 ```
 
-`buildId` is unique within the session. `buildNumber` increases for every candidate, including rejected candidates. A snapshot is created for a promoted build; rejected candidates are represented in the audit log and do not become healthy snapshots. The snapshot store retains an ordered history and identifies the most recent healthy snapshot for rollback.
+AST validation checks unique section IDs, valid kinds and order values, valid `primaryCtaId`, safe links, and the presence of the required primary CTA section. Locked sections must remain represented and retain their identity.
 
-## 5. Deterministic Compiler Rules
+### Mutation arms and compiler
 
-The compiler accepts a base page, a complete `BuildSignals` value, and deterministic build metadata such as `createdAt` and the next build number. It produces the same candidate AST for the same inputs.
+```ts
+export type LayoutMode =
+  | "split-hero"
+  | "compact-stack"
+  | "two-col-fast"
+  | "parallax-showcase";
 
-### Layout ordering and section visibility
+export type CtaPlacement =
+  | "hero"
+  | "sticky-bottom"
+  | "full-width-fast";
 
-- Sort visible and collapsed sections by `slot` order: `alert`, `hero`, `primary`, `secondary`, `footer`; within a slot sort by `priority` ascending, then `id` ascending. `hidden` sections do not render.
-- **Normal Ops:** Show hero, lineup, ticket inventory, primary CTA, venue information, regional highlights, promotions, and support. Use comfortable density and the base priority order.
-- **Flash Drop:** Promote countdown and ticket inventory into the `primary` slot, with countdown before inventory and CTA. Keep the primary CTA visible. Collapse regional highlights and promotions to reduce distraction.
-- **Severe Weather Alert:** Promote the status banner and weather advisory to `alert`, then place travel checklist in `primary` ahead of the hero. Collapse promotions. Set motion to reduced and use alert tokens. The primary ticket CTA remains visible with the latest venue or event status available in the page.
-- **Traffic Surge:** Promote ticket inventory and CTA, collapse promotions and secondary editorial sections, use compact density and reduced motion, and apply the surge complexity budget.
-- **Regional Holiday:** Promote regional highlights and the holiday-labeled hero content. Keep ticket purchase available; localize copy and currency using the selected region.
+export type MotionTier =
+  | "full-parallax"
+  | "reduced-motion"
+  | "static-lite";
 
-Hidden or collapsed sections remain structurally representable in the candidate AST, but only visible content is rendered. A collapsed section renders a compact summary with its heading and any applicable CTA.
+export type ThemePalette = Readonly<{
+  background: string;
+  foreground: string;
+  accent: string;
+  ctaBackground: string;
+  ctaForeground: string;
+}>;
 
-### CTA rules
+export interface MutationVariantArm {
+  id: string;
+  layoutMode: LayoutMode;
+  sectionOrder: string[];
+  collapsedIds: string[];
+  ctaPlacement: CtaPlacement;
+  themePalette: ThemePalette;
+  density: "compact" | "comfortable" | "spacious";
+  motionTier: MotionTier;
+  copyOverrides?: Readonly<Record<string, string>>;
+}
+```
 
-The page must include exactly one `primaryCtaId` reference that resolves to a CTA attached to a visible `primary-cta` or `ticket-inventory` section. Its label key must exist in `localization.strings`, and its target must be a safe same-origin path beginning with `/`. Event rules may change its localized label and position but may not remove it.
+A mutation plan may only reference section IDs present in the AST. Compilation is deterministic and produces a candidate `MutationVariantArm`; it does not mutate the source AST or DOM. The motion governor may lower the requested motion tier to meet context and performance budgets.
 
-### Localization, currency, and units
+### Bandit policy and operations
 
-- `locale`, `currency`, `temperatureUnit`, and `timeZone` come from the selected `RegionPreset`.
-- Ticket prices are formatted with the region’s currency and locale. Currency conversion is outside this stage’s compiler contract; source prices must not be relabeled as converted prices.
-- Temperature display converts canonical Celsius weather values to Fahrenheit only when the preset selects Fahrenheit.
-- All displayed local times use the region’s IANA timezone.
-- The holiday label, event status, CTA labels, and weather copy resolve through localization keys. Missing keys are an AST validity failure.
+```ts
+export type ContextKey = string;
+export type ArmId = string;
 
-### Lighting, weather, and motion
+export interface ArmPosterior {
+  armId: ArmId;
+  alpha: number;
+  beta: number;
+  updatedAt: number;
+}
 
-- Local time from `RegionalSignal.localTime` selects the baseline palette: day uses light tokens; night uses dark tokens.
-- Severe weather overrides the baseline with alert colors and reduced motion. Severe weather is selected by the explicit event signal; raw weather codes may tailor advisory text but do not silently change the active event type.
-- Traffic Surge overrides density to compact and motion to reduced.
-- Flash Drop may use full motion only when the event is not also subject to a severe-weather or traffic-surge override. Because there is one active event, the selected event type determines the applicable override.
-- All generated token colors must pass contrast checks. The compiler must not skip verification based on event type.
+export interface BanditPolicyState {
+  version: number;
+  globalPriors: Readonly<Record<ArmId, ArmPosterior>>;
+  contextPosteriors: Readonly<
+    Record<ContextKey, Readonly<Record<ArmId, ArmPosterior>>>
+  >;
+  decayFactor: number;
+}
 
-### Fault injection
+export interface BanditDependencies {
+  random: () => number;
+  now: () => number;
+}
 
-A `FaultInjection` is applied to the candidate after normal compilation and before verification. It modifies only the specified candidate property: remove the primary CTA, set an insufficient-contrast color pair, invalidate an AST invariant, or raise complexity beyond the active budget. The fault must be visible in the rejection reason and must never mutate the healthy snapshot.
+export interface RewardEvent {
+  context: BanditContext;
+  armId: ArmId;
+  reward: number;
+  timestamp?: number;
+}
 
-## 6. Verification Gate & Guardrail Math
+export interface VariantSelection {
+  armId: ArmId;
+  contextKey: ContextKey;
+  usedGlobalPrior: boolean;
+}
 
-Every candidate must pass all checks before it can be promoted. Verification runs in this order and returns the first failure with a stable `RejectionCode` and human-readable reason:
+export function selectVariantForContext(
+  context: BanditContext,
+  eligibleArms: readonly MutationVariantArm[],
+  state: BanditPolicyState,
+  dependencies: BanditDependencies
+): VariantSelection;
 
-1. **AST validity:** Check supported schema version, required fields, unique non-empty section and CTA IDs, finite priorities, non-negative integer weights, valid enum values, valid localization entries, safe CTA paths, and internally consistent design tokens.
-2. **Required primary CTA:** Confirm `primaryCtaId` resolves to a CTA attached to a visible `primary-cta` or `ticket-inventory` section and that its label key resolves.
-3. **WCAG contrast:** Check every foreground/background pair used for normal text and large text, including primary action and alert text.
-4. **Complexity budget:** Under Traffic Surge, enforce the surge limit on rendered sections.
+export function recordReward(
+  event: RewardEvent,
+  state: BanditPolicyState,
+  dependencies: BanditDependencies
+): BanditPolicyState;
+```
 
-### WCAG 2.1 contrast
+Context keys are generated by a stable canonical encoding of all six context fields. Thompson sampling uses Beta posteriors; `reward` must be in `[0, 1]`. Decay is applied deterministically using timestamps and the configured `decayFactor`. Missing context posteriors inherit safe global priors. If no eligible verified arms exist, selection returns a documented safe-default outcome and must not invent an arm.
 
-For each sRGB channel value \(c_s\), normalized to \([0,1]\), compute the linear channel \(c\):
+### Verification Gate
 
-\[
-c =
-\begin{cases}
-\frac{c_s}{12.92}, & c_s \le 0.04045 \\
-\left(\frac{c_s + 0.055}{1.055}\right)^{2.4}, & c_s > 0.04045
-\end{cases}
-\]
+```ts
+export type VerificationCode =
+  | "invalid-ast"
+  | "missing-primary-cta"
+  | "unsafe-link"
+  | "insufficient-contrast"
+  | "reduced-motion-violation"
+  | "performance-budget-exceeded"
+  | "invalid-mutation-reference";
 
-For relative luminance \(L\), use linearized red, green, and blue channel values \(R\), \(G\), and \(B\):
+export interface VerificationIssue {
+  code: VerificationCode;
+  message: string;
+  sectionId?: string;
+  armId?: string;
+}
 
-\[
-L = 0.2126R + 0.7152G + 0.0722B
-\]
+export interface VerificationEnvironment {
+  context: BanditContext;
+  prefersReducedMotion: boolean;
+  performanceTier: "standard" | "constrained";
+  surgeMode: boolean;
+}
 
-For two luminances \(L_1\) and \(L_2\), where \(L_1 \ge L_2\), calculate:
+export interface VerificationResult {
+  accepted: boolean;
+  issues: VerificationIssue[];
+  effectiveMotionTier?: MotionTier;
+}
 
-\[
-\text{contrast ratio} = \frac{L_1 + 0.05}{L_2 + 0.05}
-\]
+export interface VerificationGate {
+  verify(
+    ast: TargetSiteAST,
+    arm: MutationVariantArm,
+    environment: VerificationEnvironment
+  ): VerificationResult;
+}
+```
 
-Normal text requires a ratio of at least **4.5:1**. Large text requires at least **3:1**; large means at least 18pt regular or 14pt bold. The gate rejects invalid color syntax and any applicable text pair below its threshold. Threshold comparisons must use unrounded values.
+The gate is mandatory for every candidate, including strategist-generated arms, before pool admission or rendering. It checks:
 
-### Surge complexity budget
+- AST validity and mutation references.
+- The required primary CTA’s presence and visibility after the proposed layout.
+- Safe link schemes and validated link values.
+- WCAG 2.1 contrast: at least `4.5:1` for normal text and `3:1` for large text and qualifying UI boundaries.
+- Reduced-motion preference compliance. A visitor who prefers reduced motion must not receive full parallax.
+- Slow-network, constrained-performance, and surge-mode complexity and motion-tier budgets. The governor may downgrade motion; the gate rejects candidates that still exceed budget.
 
-Each section declares an integer `complexityWeight`. The candidate’s rendered complexity is the sum of weights for sections whose visibility is `visible`; collapsed and hidden sections are excluded because they do not render the full section experience.
+### Structural diff and snapshots
 
-- Normal budget: **24 points**.
-- Traffic Surge budget: **12 points**.
+```ts
+export type StructuralChangeKind =
+  | "added"
+  | "removed"
+  | "moved"
+  | "collapsed"
+  | "content-changed"
+  | "lock-changed";
 
-The active budget is 12 during Traffic Surge and 24 otherwise. A candidate exceeding the active budget is rejected with `complexity-budget-exceeded`.
+export interface StructuralChange {
+  kind: StructuralChangeKind;
+  sectionId: string;
+  fromIndex?: number;
+  toIndex?: number;
+  field?: string;
+}
 
-### Rejection and rollback
+export interface StructuralDiff {
+  fromVersion: number;
+  toVersion: number;
+  changes: StructuralChange[];
+}
 
-On success, the engine promotes the candidate as the current healthy snapshot and appends a `promoted` audit entry.
+export function diffAST(
+  before: TargetSiteAST,
+  after: TargetSiteAST
+): StructuralDiff;
 
-On failure, the engine must not promote or render the candidate. It appends a `rejected` audit entry containing the candidate build ID, stable failure code, reason, signal summary, and diff summary. It then restores the most recent healthy snapshot. When a healthy snapshot exists, record the recovery as `rolled-back` with its build ID; the failed candidate must never overwrite or mutate that snapshot. If no healthy snapshot exists yet, keep the host page unpromoted and show the rejection state in the inspector.
+export interface Snapshot<T> {
+  id: string;
+  createdAt: number;
+  value: T;
+}
 
-## 7. Verification & Test Plan (Stage 4)
+export interface SnapshotStore<T> {
+  save(value: T): Snapshot<T>;
+  get(id: string): Snapshot<T> | undefined;
+  latest(): Snapshot<T> | undefined;
+  rollback(id: string): T | undefined;
+}
+```
 
-Stage 4 must add automated unit and integration tests under `tests/` using Vitest. Tests must use fixed clocks, controlled weather responses, and deterministic drift seeds; they must not depend on live network access or wall-clock timing.
+Snapshots are immutable copies suitable for restoring a previously accepted AST and policy state. Applying an invalid candidate or a failed runtime application triggers rollback to the latest valid snapshot. Structural diffing reports section-level changes and never mutates either input.
 
-### Engine unit tests
+## 5. Drop-In SDK Runtime & Exporter (`src/sdk/`)
 
-- Compile identical base AST and signals twice and assert identical structural output for fixed build metadata.
-- Assert region presets map to the specified locale, timezone, currency, and temperature unit.
-- Assert each event type produces its documented section order, visibility, density, token, motion, and CTA behavior.
-- Assert slot, priority, and ID tie-breaking produces stable section ordering.
-- Assert collapsed and hidden sections do not count toward rendered complexity; visible sections do.
-- Assert the 24-point normal and 12-point surge budgets accept boundary values and reject values above the limit.
-- Test WCAG channel linearization at and around `0.04045`, black/white contrast, equal-color contrast, and thresholds immediately below, at, and above 4.5:1 and 3:1.
-- Assert invalid hex colors, malformed ASTs, duplicate IDs, missing localization keys, unsafe CTA paths, and missing or hidden primary CTAs fail with the expected rejection code.
-- Assert diff generation reports added, removed, changed, and reordered section IDs accurately.
+The SDK is a lightweight browser runtime. It receives a validated policy and a verified selected arm, then applies the arm without replacing site content or remounting stateful elements.
 
-### Snapshot and rollback integration tests
+### DOM application behavior
 
-- Promote a valid initial candidate and verify it becomes the current healthy snapshot.
-- Inject each fault type and verify rejection, stable reason code, audit entry, and preservation/restoration of the previous healthy snapshot.
-- Reject a candidate before any healthy snapshot exists and verify that no invalid page is promoted.
-- Promote after a rejection and verify the new valid build becomes healthy and build numbers continue monotonically.
-- Verify audit outcomes and candidate IDs distinguish rejection from rollback.
+The DOM mutator:
 
-### Adapter tests
+- Applies visual settings through CSS custom properties.
+- Applies section order through safe ordering metadata or CSS order where supported.
+- Applies motion with `data-dyno-motion` attributes and SDK-owned styles.
+- Does not use `innerHTML`, `dangerouslySetInnerHTML`, `eval`, or raw HTML injection.
+- Preserves nodes marked `data-dyno-lock`, and never remounts or destroys forms, canvases, videos, or other locked heavy containers.
+- Does not reorder locked sections across their protected position.
+- Restores prior SDK-owned attributes and styles when stopped or rolled back.
 
-- Verify Open‑Meteo requests use the selected preset’s coordinates and request the required current weather fields and timezone.
-- Parse a valid response and verify units, timestamps, weather values, and `source: "live"`.
-- Simulate network failure, timeout, malformed JSON, missing fields, and non-success responses; verify deterministic per-region fallback and `source: "offline-fallback"`.
-- Assert repeated fallback requests for the same region and fixed clock produce equal weather data.
+```ts
+export interface ApplyVariantResult {
+  applied: boolean;
+  reason?: string;
+}
 
-### Drift and UI integration tests
+export interface EngagementEvent {
+  type: "cta-visible" | "cta-click" | "section-visible";
+  sectionId: string;
+  timestamp: number;
+}
 
-- With fake timers, enable drift and assert each tick advances the index and deterministically changes signals and build number.
-- Stop drift or unmount its controller and assert no further ticks or stale rebuilds occur.
-- Simulate region and event changes through the Signal Simulator and verify the host renders only the promoted AST while the inspector shows signal state, build result, diff, and audit history.
-- Trigger each bad mutation through the UI and verify the page remains on the last healthy build while the inspector shows rejection and rollback.
-- Verify prices and weather units are formatted according to the active region and local time display uses its timezone.
-- Verify the app remains usable with the offline fallback and does not require live network access for core demo flows.
+export interface EngagementTracker {
+  start(): void;
+  stop(): void;
+  subscribe(listener: (event: EngagementEvent) => void): () => void;
+}
+
+export interface DynoSDK {
+  applyVariant(arm: MutationVariantArm): ApplyVariantResult;
+  startTracking(): void;
+  stop(): void;
+}
+```
+
+The engagement tracker observes CTA visibility, CTA clicks, and section visibility using browser observers or a safe fallback. It must disconnect observers and clear timers on `stop()` and on teardown, without stale closures.
+
+Session stickiness stores only the selected arm ID and policy/version metadata in `sessionStorage`; it does not store credentials or direct identifiers. Invalid stored values are ignored and selection resumes from the current policy.
+
+### Exporter
+
+The workbench exports:
+
+1. A one-line `<script>` embed snippet pointing to the configured SDK URL and policy URL.
+2. A JSON policy containing the version, eligible verified arms, safe priors/posteriors, and required runtime settings.
+
+Exported policy JSON contains no model credentials, raw telemetry, or unsafe content. The SDK validates the policy before using it and falls back safely if validation fails.
+
+## 6. Test & Verification Plan
+
+Tests are deterministic and cover the engine, adapters, SDK, and user-facing workbench flows. Engine tests run without React or browser globals.
+
+Required coverage:
+
+- **Pure engine:** AST validation, mutation compilation, stable context keys, structural diff, snapshot save/restore/rollback, and malformed input handling.
+- **Bandit:** Beta sampling, global cold-start priors, context-specific posteriors, session stickiness behavior, reward bounds, exponential decay, and convergence under seeded cohorts.
+- **Motion governor:** reduced-motion enforcement and constrained/slow-network/surge budgets, including safe tier downgrades.
+- **Safe HTML parser:** semantic extraction, safe text handling, accepted `#`, `/`, and `https:` links, rejection of unsafe schemes and executable attributes, and locked-scene preservation.
+- **Strategist:** deterministic zero-key fallback, strict JSON schema validation, plain-English insight output, and Verification Gate rejection of invalid or unsafe plans.
+- **SDK DOM mutator:** CSS property application, section ordering, motion attributes, lock/form/canvas/video preservation, rollback, and cleanup of observers and timers.
+- **Workbench integration:** built-in target switching, Custom HTML ingestion, persona comparison, custom context controls, 50/200 visitor cohort simulation, convergence inspection, strategist inspection, and export generation.
+- **Repository verification:** before finishing an implementation stage, run:
+  - `node ./node_modules/typescript/bin/tsc --noEmit`
+  - `node ./node_modules/vitest/vitest.mjs run`
+  - `node ./node_modules/vite/bin/vite.js build`
