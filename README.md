@@ -39,7 +39,7 @@ npm test
 npm run build
 ```
 
-See the [Evidence Pack](EVIDENCE_PACK.md) for implementation and verification evidence.
+See the [Evidence Pack](EVIDENCE_PACK.md) for implementation and verification evidence, and the [Data Flow Diagram](docs/data-flow.svg) for the high-level runtime architecture.
 
 ## License
 

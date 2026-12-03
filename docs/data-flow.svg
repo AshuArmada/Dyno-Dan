@@ -1,0 +1,264 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 820" width="1320" height="820" role="img" aria-labelledby="title desc">
+  <title id="title">Dyno-Dan v2 — High-Level Production Data Flow (3 Visitors: New and Revisiting)</title>
+  <desc id="desc">High-level architecture diagram showing how three visitors (new and revisiting) interact with a static website running the Dyno-Dan SDK, Verification Gate, Shared Policy Store, Owner Control Page Dashboard, and Async AI/Genetic Evolution.</desc>
+  <defs>
+    <style>
+      .bg { fill: #0b1220; }
+      .header-bg { fill: #111c31; stroke: #293c59; stroke-width: 1.5; }
+      .lane-visitor { fill: #0f192b; stroke: #284166; stroke-width: 1.5; }
+      .lane-sdk { fill: #0e1d26; stroke: #245b68; stroke-width: 1.5; }
+      .lane-store { fill: #151a2e; stroke: #3d4882; stroke-width: 1.5; }
+      .lane-owner { fill: #161828; stroke: #5a3c78; stroke-width: 1.5; }
+      .card { fill: #132138; stroke: #2e4568; stroke-width: 1.2; }
+      .card-sdk { fill: #102630; stroke: #2c6f7e; stroke-width: 1.2; }
+      .card-gate { fill: #1a2722; stroke: #38a169; stroke-width: 1.5; }
+      .card-reject { fill: #291820; stroke: #d9534f; stroke-width: 1.2; }
+      .card-store { fill: #192038; stroke: #4c5ea8; stroke-width: 1.3; }
+      .card-owner { fill: #1d1a33; stroke: #7b52ab; stroke-width: 1.3; }
+      .pill { fill: #13363b; stroke: #39a999; stroke-width: 1; }
+      .pill-warn { fill: #332414; stroke: #d69e2e; stroke-width: 1; }
+      .pill-purple { fill: #2a1d42; stroke: #9f7aea; stroke-width: 1; }
+      .h1 { font: 700 20px system-ui, -apple-system, Segoe UI, sans-serif; fill: #f1f5f9; }
+      .sub { font: 400 12.5px system-ui, -apple-system, Segoe UI, sans-serif; fill: #94a3b8; }
+      .lane-title { font: 700 12px system-ui, -apple-system, Segoe UI, sans-serif; letter-spacing: 0.08em; fill: #8cf0d0; }
+      .lane-title-store { font: 700 12px system-ui, -apple-system, Segoe UI, sans-serif; letter-spacing: 0.08em; fill: #93c5fd; }
+      .lane-title-owner { font: 700 12px system-ui, -apple-system, Segoe UI, sans-serif; letter-spacing: 0.08em; fill: #d8b4fe; }
+      .card-h { font: 700 13.5px system-ui, -apple-system, Segoe UI, sans-serif; fill: #f8fafc; }
+      .body { font: 400 11.5px system-ui, -apple-system, Segoe UI, sans-serif; fill: #cbd5e1; }
+      .muted { font: 400 11px system-ui, -apple-system, Segoe UI, sans-serif; fill: #94a3b8; }
+      .mono { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #8cf0d0; }
+      .mono-blue { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #93c5fd; }
+      .mono-purple { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #e9d5ff; }
+      .mono-warn { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #fcd34d; }
+      .flow-read { stroke: #38bdf8; stroke-width: 2; fill: none; }
+      .flow-beacon { stroke: #34d399; stroke-width: 2; fill: none; stroke-dasharray: 6 4; }
+      .flow-evolve { stroke: #c084fc; stroke-width: 2; fill: none; }
+      .flow-reject { stroke: #f87171; stroke-width: 1.6; fill: none; stroke-dasharray: 4 3; }
+      .legend-text { font: 500 11.5px system-ui, -apple-system, Segoe UI, sans-serif; fill: #cbd5e1; }
+    </style>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#c084fc"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect class="bg" x="0" y="0" width="1320" height="820" rx="16"/>
+
+  <!-- Header -->
+  <rect class="header-bg" x="24" y="20" width="1272" height="72" rx="12"/>
+  <text class="h1" x="44" y="49">Dyno-Dan v2 — High-Level Data Flow (3 Visitors: New &amp; Revisiting)</text>
+  <text class="sub" x="44" y="72">Static CDN site + Drop-in SDK (&lt; 2 ms local adaptation)  •  Shared Policy/Reward Store  •  Owner Control Dashboard &amp; Async AI/Genetic Evolution</text>
+
+  <!-- Legend top-right -->
+  <line class="flow-read" x1="820" y1="45" x2="860" y2="45" marker-end="url(#arrow-blue)"/>
+  <text class="legend-text" x="870" y="49">Fast Read / Request (&lt; 2 ms)</text>
+  <line class="flow-beacon" x1="1040" y1="45" x2="1080" y2="45" marker-end="url(#arrow-green)"/>
+  <text class="legend-text" x="1090" y="49">Async Reward (sendBeacon)</text>
+  <line class="flow-evolve" x1="820" y1="71" x2="860" y2="71" marker-end="url(#arrow-purple)"/>
+  <text class="legend-text" x="870" y="75">Async AI / Genetic Publish</text>
+  <line class="flow-reject" x1="1040" y1="71" x2="1080" y2="71" marker-end="url(#arrow-red)"/>
+  <text class="legend-text" x="1090" y="75">Blocked by Guardrail Gate</text>
+
+  <!-- ==================== COLUMN 1: 3 VISITORS ==================== -->
+  <rect class="lane-visitor" x="24" y="112" width="290" height="684" rx="12"/>
+  <text class="lane-title" x="42" y="138">1. INCOMING VISITORS (3 CASES)</text>
+
+  <!-- Visitor 1: New Russia -->
+  <rect class="card" x="40" y="156" width="258" height="170" rx="10"/>
+  <rect class="pill" x="54" y="170" width="84" height="20" rx="10"/>
+  <text class="mono" x="64" y="184">NEW VISITOR</text>
+  <text class="card-h" x="148" y="185">Visitor 1 · Russia</text>
+  <text class="mono-blue" x="54" y="208">RU | desktop | night | new | fast</text>
+  <text class="body" x="54" y="230">• sessionStorage: empty (first hit)</text>
+  <text class="body" x="54" y="250">• Bandit samples dark-split-proof-first</text>
+  <text class="body" x="54" y="270">• Scrolls specs, clicks primary CTA</text>
+  <text class="mono" x="54" y="294">→ Sends reward = +1.0 (CTA click)</text>
+  <text class="muted" x="54" y="313">Stored in sessionStorage for this tab</text>
+
+  <!-- Visitor 2: New India Mobile -->
+  <rect class="card" x="40" y="344" width="258" height="184" rx="10"/>
+  <rect class="pill" x="54" y="358" width="84" height="20" rx="10"/>
+  <text class="mono" x="64" y="372">NEW VISITOR</text>
+  <text class="card-h" x="148" y="373">Visitor 2 · India</text>
+  <text class="mono-blue" x="54" y="396">IN | mobile | day | new | slow</text>
+  <text class="body" x="54" y="418">• Network = slow → Motion Governor</text>
+  <text class="body" x="54" y="436">  downgrades parallax to static-lite</text>
+  <text class="body" x="54" y="456">• Gets compact-stack + sticky-bottom CTA</text>
+  <text class="body" x="54" y="476">• Locked canvas/form stays mounted</text>
+  <text class="mono-warn" x="54" y="500">→ Click = +1.0  |  Quick bounce = 0.0</text>
+  <text class="muted" x="54" y="518">Zero flicker; heavy assets untouched</text>
+
+  <!-- Visitor 3: Revisiting India -->
+  <rect class="card" x="40" y="546" width="258" height="232" rx="10"/>
+  <rect class="pill-warn" x="54" y="560" width="96" height="20" rx="10"/>
+  <text class="mono-warn" x="63" y="574">REVISITING</text>
+  <text class="card-h" x="158" y="575">Visitor 3 · India</text>
+  <text class="mono-blue" x="54" y="598">IN | desktop | day | returning | fast</text>
+  <text class="body" x="54" y="622" font-weight="700">Case A — Same-Session Refresh:</text>
+  <text class="body" x="54" y="640">• Hits sessionStorage sticky arm</text>
+  <text class="body" x="54" y="658">• Serves exact same layout (0 jump)</text>
+  <text class="body" x="54" y="684" font-weight="700">Case B — New Return Visit:</text>
+  <text class="body" x="54" y="702">• visitorType = returning</text>
+  <text class="body" x="54" y="720">• Bandit exploits learned winner:</text>
+  <text class="mono" x="54" y="738">  returning-fast-path (hero collapsed)</text>
+  <text class="muted" x="54" y="762">Full-width fast CTA updates α / β</text>
+
+  <!-- ==================== COLUMN 2: WEBSITE + DROP-IN SDK ==================== -->
+  <rect class="lane-sdk" x="346" y="112" width="330" height="684" rx="12"/>
+  <text class="lane-title" x="364" y="138">2. PUBLIC WEBSITE + DYNO-DAN SDK</text>
+
+  <!-- Static Host -->
+  <rect class="card-sdk" x="364" y="156" width="294" height="76" rx="10"/>
+  <text class="card-h" x="380" y="180">Static CDN Website (mysite.com)</text>
+  <text class="body" x="380" y="200">Serves cached HTML/CSS + tiny SDK.</text>
+  <text class="mono" x="380" y="219">Origin server CPU load ≈ 0 (no SSR rebuild)</text>
+
+  <!-- Step 1: Context -->
+  <rect class="card-sdk" x="364" y="248" width="294" height="96" rx="10"/>
+  <text class="card-h" x="380" y="272">Step A · Origin &amp; Context Detector</text>
+  <text class="body" x="380" y="292">Reads geo/timezone/locale, device, network,</text>
+  <text class="body" x="380" y="310">reduced-motion, &amp; returning cookie/session.</text>
+  <text class="muted" x="380" y="330">Anonymous contextKey only — zero PII/raw IP</text>
+
+  <!-- Step 2: Bandit -->
+  <rect class="card-sdk" x="364" y="360" width="294" height="110" rx="10"/>
+  <text class="card-h" x="380" y="384">Step B · Brain 2: Thompson Bandit</text>
+  <text class="body" x="380" y="404">1. Check sessionStorage sticky selection.</text>
+  <text class="body" x="380" y="422">2. Else sample Beta(α, β) per verified arm</text>
+  <text class="body" x="380" y="440">   with hourly decay &amp; cold-start priors.</text>
+  <text class="mono" x="380" y="458">Selection latency: &lt; 2 ms in-browser</text>
+
+  <!-- Step 3: Gate -->
+  <rect class="card-gate" x="364" y="486" width="294" height="116" rx="10"/>
+  <text class="card-h" x="380" y="510">Step C · Verification Gate (Guardrail)</text>
+  <text class="body" x="380" y="530">• AST validity &amp; safe links (#, /, https:)</text>
+  <text class="body" x="380" y="548">• Primary CTA visible &amp; not collapsed</text>
+  <text class="body" x="380" y="566">• WCAG 2.1 contrast (&gt;= 4.5:1 / 3:1)</text>
+  <text class="body" x="380" y="584">• Reduced-motion &amp; surge/network budget</text>
+
+  <!-- Reject fallback box inside SDK column -->
+  <rect class="card-reject" x="364" y="616" width="294" height="44" rx="8"/>
+  <text class="mono-warn" x="380" y="636">If failed → Block mutation &amp; rollback to</text>
+  <text class="body" x="380" y="652">last healthy snapshot (host never breaks)</text>
+
+  <!-- Step 4: DOM Mutator + Tracker -->
+  <rect class="card-sdk" x="364" y="674" width="294" height="104" rx="10"/>
+  <text class="card-h" x="380" y="698">Step D · DOM Mutator &amp; Tracker</text>
+  <text class="body" x="380" y="718">Applies --dyno-* CSS vars, data-dyno-motion,</text>
+  <text class="body" x="380" y="736">flex CSS order; locks [data-dyno-lock]/canvas.</text>
+  <text class="mono" x="380" y="758">Observes CTA click/visibility → sendBeacon</text>
+
+  <!-- ==================== COLUMN 3: SHARED POLICY & REWARD STORE ==================== -->
+  <rect class="lane-store" x="708" y="112" width="276" height="684" rx="12"/>
+  <text class="lane-title-store" x="726" y="138">3. SHARED POLICY &amp; TELEMETRY</text>
+
+  <!-- Policy CDN JSON -->
+  <rect class="card-store" x="726" y="168" width="240" height="176" rx="10"/>
+  <text class="card-h" x="742" y="194">CDN Edge Policy (policy.json)</text>
+  <text class="body" x="742" y="216">Cached JSON served fast to all</text>
+  <text class="body" x="742" y="234">visitors worldwide (~few KB):</text>
+  <text class="mono-blue" x="742" y="258">• version &amp; decayFactor (0.995/hr)</text>
+  <text class="mono-blue" x="742" y="278">• verified eligibleArms[]</text>
+  <text class="mono-blue" x="742" y="298">• globalPriors{ armId → α, β }</text>
+  <text class="mono-blue" x="742" y="318">• contextPosteriors{ ctx → α, β }</text>
+
+  <!-- Reward Collector -->
+  <rect class="card-store" x="726" y="388" width="240" height="176" rx="10"/>
+  <text class="card-h" x="742" y="414">Async Reward Collector</text>
+  <text class="body" x="742" y="436">Non-blocking ~200B beacons from</text>
+  <text class="body" x="742" y="454">visitors after render/interaction:</text>
+  <text class="mono" x="742" y="478">{ contextKey, armId, reward }</text>
+  <text class="body" x="742" y="502">Updates shared Beta posteriors:</text>
+  <text class="mono" x="742" y="522">α ← α·γ + r   |   β ← β·γ + (1 - r)</text>
+  <text class="muted" x="742" y="546">Visitor #101 learns from #1–100</text>
+
+  <!-- Static Mode Note -->
+  <rect class="card" x="726" y="608" width="240" height="156" rx="10"/>
+  <text class="card-h" x="742" y="634">Deployment Modes</text>
+  <text class="body" x="742" y="658" font-weight="700">Production (Shared Edge/KV):</text>
+  <text class="body" x="742" y="676">All visitors share one policy.json</text>
+  <text class="body" x="742" y="694">via Edge KV / Supabase / API.</text>
+  <text class="body" x="742" y="720" font-weight="700">Static GitHub Pages (Current):</text>
+  <text class="body" x="742" y="738">Each browser saves learned state</text>
+  <text class="muted" x="742" y="754">in localStorage (dyno-dan-site:*).</text>
+
+  <!-- ==================== COLUMN 4: OWNER CONTROL DASHBOARD & EVOLVER ==================== -->
+  <rect class="lane-owner" x="1016" y="112" width="280" height="684" rx="12"/>
+  <text class="lane-title-owner" x="1034" y="138">4. OWNER CONTROL &amp; EVOLVER</text>
+
+  <!-- Control Dashboard -->
+  <rect class="card-owner" x="1034" y="156" width="244" height="236" rx="10"/>
+  <rect class="pill-purple" x="1048" y="170" width="128" height="20" rx="10"/>
+  <text class="mono-purple" x="1058" y="184">SITE OWNER ONLY</text>
+  <text class="card-h" x="1048" y="210">Control Page Dashboard</text>
+  <text class="muted" x="1048" y="228">Hidden behind ?dyno_control=1 or admin</text>
+  <text class="body" x="1048" y="252">• Incoming request origins (RU/IN/US)</text>
+  <text class="body" x="1048" y="272">• Live SDK Diagnostics &amp; Event Feed</text>
+  <text class="body" x="1048" y="292">• Active CSS tokens (--dyno-bg/fg/cta)</text>
+  <text class="body" x="1048" y="312">• Context Posteriors table (best arm,</text>
+  <text class="body" x="1048" y="330">  α/β, conversion % per segment)</text>
+  <text class="body" x="1048" y="352">• Structural Diff &amp; Policy Export</text>
+  <text class="mono-purple" x="1048" y="376">Reset Policy / Clear Stickiness</text>
+
+  <!-- Brain 1 + Genetic Evolver -->
+  <rect class="card-owner" x="1034" y="416" width="244" height="244" rx="10"/>
+  <rect class="pill-purple" x="1048" y="430" width="142" height="20" rx="10"/>
+  <text class="mono-purple" x="1058" y="444">ASYNC / ON-DEMAND</text>
+  <text class="card-h" x="1048" y="470">Brain 1 · AI &amp; Genetic Evolver</text>
+  <text class="muted" x="1048" y="488">Zero latency impact on live visitors</text>
+  <text class="body" x="1048" y="514" font-weight="700">1. LLM Mutation Strategist:</text>
+  <text class="body" x="1048" y="532">Reads telemetry → JSON plans + insight</text>
+  <text class="body" x="1048" y="556" font-weight="700">2. Genetic Arm Breeder:</text>
+  <text class="body" x="1048" y="574">Mutates top parent genes (order,</text>
+  <text class="body" x="1048" y="592">layout, CTA, density, palette)</text>
+  <text class="body" x="1048" y="616" font-weight="700">3. Verification Gate + Pruning:</text>
+  <text class="mono" x="1048" y="636">Only verified children enter pool;</text>
+  <text class="mono" x="1048" y="650">weakest non-base arms pruned.</text>
+
+  <!-- Publish Box -->
+  <rect class="card-owner" x="1034" y="684" width="244" height="84" rx="10"/>
+  <text class="card-h" x="1048" y="710">Publish Updated Policy</text>
+  <text class="body" x="1048" y="730">Pushes new verified arms &amp; weights</text>
+  <text class="body" x="1048" y="748">to CDN Store for future visitors.</text>
+
+  <!-- ==================== CONNECTING ARROWS ==================== -->
+  <!-- Visitors -> Public Website + SDK -->
+  <path class="flow-read" d="M 298 240 L 362 195" marker-end="url(#arrow-blue)"/>
+  <path class="flow-read" d="M 298 435 L 362 300" marker-end="url(#arrow-blue)"/>
+  <path class="flow-read" d="M 298 660 L 362 415" marker-end="url(#arrow-blue)"/>
+
+  <!-- Vertical flow inside SDK -->
+  <line class="flow-read" x1="511" y1="232" x2="511" y2="246" marker-end="url(#arrow-blue)"/>
+  <line class="flow-read" x1="511" y1="344" x2="511" y2="358" marker-end="url(#arrow-blue)"/>
+  <line class="flow-read" x1="511" y1="470" x2="511" y2="484" marker-end="url(#arrow-blue)"/>
+  <line class="flow-reject" x1="511" y1="602" x2="511" y2="614" marker-end="url(#arrow-red)"/>
+  <line class="flow-read" x1="658" y1="544" x2="682" y2="544"/>
+  <path class="flow-read" d="M 658 544 L 680 544 L 680 726 L 660 726" marker-end="url(#arrow-blue)"/>
+
+  <!-- CDN Policy JSON -> Bandit (Read) -->
+  <path class="flow-read" d="M 726 256 L 690 256 L 690 412 L 660 412" marker-end="url(#arrow-blue)"/>
+
+  <!-- SDK Tracker -> Reward Collector (Async sendBeacon) -->
+  <path class="flow-beacon" d="M 658 730 L 694 730 L 694 476 L 724 476" marker-end="url(#arrow-green)"/>
+
+  <!-- Reward Collector -> CDN Policy JSON (Update weights) -->
+  <line class="flow-beacon" x1="846" y1="388" x2="846" y2="346" marker-end="url(#arrow-green)"/>
+
+  <!-- Store -> Owner Control Dashboard -->
+  <path class="flow-read" d="M 966 256 L 1032 256" marker-end="url(#arrow-blue)"/>
+  <path class="flow-beacon" d="M 966 476 L 998 476 L 998 310 L 1032 310" marker-end="url(#arrow-green)"/>
+
+  <!-- Control Dashboard -> Async Evolver -> Publish -> Store -->
+  <line class="flow-evolve" x1="1156" y1="392" x2="1156" y2="414" marker-end="url(#arrow-purple)"/>
+  <line class="flow-evolve" x1="1156" y1="660" x2="1156" y2="682" marker-end="url(#arrow-purple)"/>
+  <path class="flow-evolve" d="M 1034 726 L 994 726 L 994 210 L 968 210" marker-end="url(#arrow-purple)"/>
+</svg>
