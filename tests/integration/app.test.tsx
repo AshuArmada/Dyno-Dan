@@ -33,6 +33,17 @@ describe("App integration", () => {
     expect(screen.getAllByText(/rolled-back/).length).toBeGreaterThanOrEqual(1);
   });
 
+  it("allows the next event rebuild after a one-shot fault injection", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+    render(<App />);
+    await waitFor(() => expect(screen.getByText("OFFLINE FALLBACK")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Break contrast" }));
+    expect(await screen.findByText("Candidate rejected and rolled back")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Flash drop" }));
+    expect(await screen.findByText("Candidate promoted")).toBeInTheDocument();
+    expect(screen.getByText("Limited-time drop")).toBeInTheDocument();
+  });
+
   it("advances drift with fake timers and clears the interval on stop and unmount", async () => {
     vi.useFakeTimers();
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));

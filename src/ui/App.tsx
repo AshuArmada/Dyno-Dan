@@ -6,11 +6,11 @@ import HostPage from "./HostPage";
 import SignalSimulator from "./SignalSimulator";
 import RebuildInspector from "./RebuildInspector";
 
-const store = new SnapshotStore();
 const initialRegion: RegionId = "tokyo";
 const initialDrift: DriftTickState = { enabled: false, tickIndex: 0, intervalMs: 5000, seed: 17 };
 
 export default function App() {
+  const [store] = useState(() => new SnapshotStore());
   const [regionId, setRegionId] = useState<RegionId>(initialRegion);
   const [regional, setRegional] = useState<RegionalSignal>(() => buildFallbackRegionalSignal(initialRegion));
   const [event, setEvent] = useState<EventType>("normal-ops");
@@ -21,7 +21,8 @@ export default function App() {
   const rerender = () => refresh(value => value + 1);
 
   const rebuild = useCallback((next: BuildSignals) => {
-    signalsRef.current = next;
+    const persistentSignals = { regional: next.regional, event: next.event, drift: next.drift };
+    signalsRef.current = persistentSignals;
     const nextResult = store.rebuildWithGuardrails(next);
     setResult(nextResult);
     rerender();

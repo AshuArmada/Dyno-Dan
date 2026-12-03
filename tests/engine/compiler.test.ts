@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASE_PAGE_BLUEPRINT, compileCandidateAST, REGION_PRESETS, verifyCandidate } from "../../src/engine";
+import { BASE_PAGE_BLUEPRINT, compileCandidateAST, isDaytime, REGION_PRESETS, verifyCandidate } from "../../src/engine";
 import type { BuildSignals, EventType, PageAST } from "../../src/engine";
 
 const fixed = "2026-01-02T12:00:00.000Z";
@@ -16,6 +16,46 @@ describe("compiler", () => {
     for (const preset of Object.values(REGION_PRESETS)) {
       const page = compileCandidateAST({ ...signals(), regional: { ...regional, regionId: preset.id } }, { buildId: "fixed", createdAt: fixed });
       expect(page.localization).toMatchObject({ locale: preset.locale, timeZone: preset.timeZone, currency: preset.currency, temperatureUnit: preset.temperatureUnit });
+    }
+  });
+
+  it("switches to the night palette for 24-hour and 12-hour local time formats", () => {
+    expect(isDaytime("2026/12/3 23:20")).toBe(false);
+    expect(isDaytime("2026-01-02T22:15:00+09:00")).toBe(false);
+    expect(isDaytime("Dec 3, 2026, 11:20 PM")).toBe(false);
+    expect(isDaytime("12:15 AM")).toBe(false);
+    expect(isDaytime("12:15 PM")).toBe(true);
+
+    const night24 = compileCandidateAST({
+      ...signals(),
+      regional: { ...regional, localTime: "2026/12/3 23:20" },
+    }, { buildId: "night-24", createdAt: fixed });
+    const night12 = compileCandidateAST({
+      ...signals(),
+      regional: { ...regional, localTime: "Dec 3, 2026, 11:20 PM" },
+    }, { buildId: "night-12", createdAt: fixed });
+    expect(night24.designTokens.colorSchemeReason).toBe("night");
+    expect(night24.designTokens.colorScheme).toBe("dark");
+    expect(night12.designTokens.colorSchemeReason).toBe("night");
+    expect(night12.designTokens.colorScheme).toBe("dark");
+  });
+
+  it("falls back to weather day/night status when local time is not parseable", () => {
+    const night = compileCandidateAST({
+      ...signals(),
+      regional: { ...regional, localTime: "not a time", weather: { ...regional.weather, isDay: false } },
+    }, { buildId: "fallback-night", createdAt: fixed });
+    expect(night.designTokens.colorSchemeReason).toBe("night");
+  });
+
+  it("keeps Tokyo and Berlin localization strings free of mojibake", () => {
+    const tokyo = compileCandidateAST({ ...signals(), regional: { ...regional, regionId: "tokyo" } }, { buildId: "tokyo", createdAt: fixed });
+    const berlin = compileCandidateAST({ ...signals(), regional: { ...regional, regionId: "berlin" } }, { buildId: "berlin", createdAt: fixed });
+    expect(tokyo.localization.strings["cta.buy"]).toBe("チケットを購入");
+    expect(tokyo.localization.strings["hero.heading"]).toBe("フェスティバルを楽しもう");
+    expect(berlin.localization.strings["support.heading"]).toBe("Hilfe benötigt?");
+    for (const value of [...Object.values(tokyo.localization.strings), ...Object.values(berlin.localization.strings)]) {
+      expect(value).not.toMatch(/[ÃÂâ�]/);
     }
   });
 

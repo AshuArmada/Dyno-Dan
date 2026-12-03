@@ -30,12 +30,33 @@ const commonStrings: Readonly<Record<string, string>> = {
   "weather.heading": "Weather advisory", "travel.heading": "Travel checklist", "event.status": "Check the latest event information before you travel.",
 };
 
-export const LOCALIZATION_DICTIONARY: Readonly<Record<RegionId, Readonly<Record<string, string>>>> = {
+const BASE_LOCALIZATION_DICTIONARY: Readonly<Record<RegionId, Readonly<Record<string, string>>>> = {
   tokyo: { ...commonStrings, "cta.buy": "ãƒã‚±ãƒƒãƒˆã‚’è³¼å…¥", "hero.heading": "ãƒ•ã‚§ã‚¹ãƒ†ã‚£ãƒãƒ«ã‚’æ¥½ã—ã‚‚ã†", "lineup.heading": "å‡ºæ¼”è€…", "tickets.heading": "ãƒã‚±ãƒƒãƒˆ", "venue.heading": "ä¼šå ´æƒ…å ±", "region.heading": "åœ°åŸŸã®ãŠã™ã™ã‚", "support.heading": "ã‚µãƒãƒ¼ãƒˆ", "weather.heading": "å¤©æ°—ã®ãŠçŸ¥ã‚‰ã›", "travel.heading": "äº¤é€šæ¡ˆå†…" },
   mumbai: { ...commonStrings, "hero.heading": "Discover the festival", "region.heading": "Mumbai highlights" },
   london: { ...commonStrings, "hero.heading": "Discover the festival", "tickets.heading": "Tickets", "region.heading": "London highlights" },
   "new-york": { ...commonStrings, "hero.heading": "Discover the festival", "tickets.heading": "Tickets", "region.heading": "New York highlights" },
-  berlin: { ...commonStrings, "hero.heading": "Entdecke das Festival", "lineup.heading": "Festival-Line-up", "tickets.heading": "Tickets", "cta.buy": "Tickets kaufen", "venue.heading": "Veranstaltungsort", "region.heading": "Highlights aus Berlin", "support.heading": "Hilfe benÃ¶tigt?", "weather.heading": "Wetterhinweis", "travel.heading": "Anreise-Checkliste" },
+  berlin: { ...commonStrings, "hero.heading": "Entdecke das Festival", "lineup.heading": "Festival-Line-up", "tickets.heading": "Tickets", "cta.buy": "Tickets kaufen", "venue.heading": "Veranstaltungsort", "region.heading": "Highlights aus Berlin", "support.heading": "Hilfe benötigt?", "weather.heading": "Wetterhinweis", "travel.heading": "Anreise-Checkliste" },
+};
+
+export const CLEAN_LOCALIZATION_OVERRIDES: Readonly<Partial<Record<RegionId, Readonly<Record<string, string>>>> > = {
+  tokyo: {
+    "cta.buy": "\u30c1\u30b1\u30c3\u30c8\u3092\u8cfc\u5165",
+    "hero.heading": "\u30d5\u30a7\u30b9\u30c6\u30a3\u30d0\u30eb\u3092\u697d\u3057\u3082\u3046",
+    "lineup.heading": "\u51fa\u6f14\u8005",
+    "tickets.heading": "\u30c1\u30b1\u30c3\u30c8",
+    "venue.heading": "\u4f1a\u5834\u60c5\u5831",
+    "region.heading": "\u5730\u57df\u306e\u304a\u3059\u3059\u3081",
+    "support.heading": "\u30b5\u30dd\u30fc\u30c8",
+    "weather.heading": "\u5929\u6c17\u306e\u304a\u77e5\u3089\u305b",
+    "travel.heading": "\u4ea4\u901a\u6848\u5185",
+  },
+  berlin: { "support.heading": "Hilfe ben\u00f6tigt?" },
+};
+
+export const LOCALIZATION_DICTIONARY: Readonly<Record<RegionId, Readonly<Record<string, string>>>> = {
+  ...BASE_LOCALIZATION_DICTIONARY,
+  tokyo: { ...BASE_LOCALIZATION_DICTIONARY.tokyo, ...CLEAN_LOCALIZATION_OVERRIDES.tokyo },
+  berlin: { ...BASE_LOCALIZATION_DICTIONARY.berlin, ...CLEAN_LOCALIZATION_OVERRIDES.berlin },
 };
 
 export const EVENT_LOCALIZATION_DICTIONARY: Readonly<Record<EventType, Readonly<Record<string, string>>>> = {
