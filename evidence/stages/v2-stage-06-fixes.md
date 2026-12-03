@@ -3,7 +3,7 @@
 - **Model:** `gpt-5.6-luna`
 - **Reasoning Effort:** `medium`
 - **Sandbox:** `workspace-write`
-- **Codex Thread ID:** `01a23c7b-58f0-7383-bc56-48e0518d7001` *(see raw log `v2-stage-06-fixes.jsonl`)*
+- **Codex Thread ID:** `01a23c79-2168-7b03-af09-452565d35c26` *(see raw log `v2-stage-06-fixes.jsonl`)*
 - **Token Usage:** `input_tokens: 683864`, `cached_input_tokens: 622208`, `output_tokens: 9114`, `reasoning_output_tokens: 2344`
 
 ## Fixes Applied & Verified

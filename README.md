@@ -1,31 +1,45 @@
-# PulseMorph (Dyno-Dan)
+# Dyno-Dan v2 (PulseMorph)
 
-PulseMorph is an autonomous, region- and event-driven ticketing portal that rebuilds its page structure and presentation as signals change. Every candidate rebuild is verified before promotion; failed candidates roll back to the last healthy snapshot.
+Dyno-Dan is a guardrail-protected, Two-Brain autonomous website optimization engine and drop-in DOM SDK. It adapts layout, visual style, section priority, CTA placement, and motion to visitor context without compromising the base site.
 
-## Features
+## What it solves
 
-- Five regions—Tokyo, Mumbai, London, New York, and Berlin—with live Open-Meteo weather and deterministic offline fallbacks.
-- Five event modes: normal operations, flash drop, severe weather alert, traffic surge, and regional holiday.
-- An autonomous drift loop with deterministic signal changes and reliable timer cleanup.
-- A Verification Gate covering AST validity, required primary CTA, WCAG 2.1 contrast, and surge-mode complexity limits.
-- Four fault-injection rollback demos: missing CTA, insufficient contrast, invalid AST, and excessive complexity.
+Unsafe experimentation can hide the primary CTA, break accessibility, destroy stateful UI, or overload constrained visitors. Dyno-Dan compiles and verifies candidate mutations, selects only approved variants at runtime, and preserves a safe fallback.
+
+## Two-Brain architecture
+
+- **Brain 2 — real-time selection:** a sub-2 ms contextual Thompson Sampling bandit chooses among verified arms using anonymous, bucketed context. It supports session stickiness, posterior updates, hourly/exponential decay, safe global priors, and deterministic injected clocks/PRNGs.
+- **Brain 1 — async strategy:** an LLM Mutation Strategist proposes plans outside the real-time path. It supports an optional BYO OpenAI-compatible or Ollama endpoint, plus a zero-key deterministic fallback. Every response is validated, compiled, and sent through the Verification Gate before admission.
+
+## Universal targets and motion safety
+
+The workbench includes `cloud-saas`, `online-store`, and `motion-studio`. Custom HTML is ingested into typed AST data through a safe parser; it never uses `innerHTML`, `dangerouslySetInnerHTML`, `eval`, or raw HTML injection. Only safe text and `#`, `/`, and `https:` links are retained.
+
+The 3-tier Motion & Parallax Governor selects `full-parallax`, `reduced-motion`, or `static-lite` according to preference, device, network, performance, and surge budgets. Heavy or stateful scenes marked `data-dyno-lock` remain mounted and intact; forms, canvases, and videos are not remounted or destroyed.
+
+## Verification Gate
+
+Every candidate—local or LLM-generated—must pass AST validity, required primary CTA presence, mathematical WCAG 2.1 contrast, safe-link/XSS validation, `prefers-reduced-motion` compliance, and constrained-performance, slow-network, and surge budgets. The workbench includes four fault-injection demos: insufficient contrast, missing primary CTA, unsafe link XSS, and reduced-motion violation.
 
 ## Architecture
 
-- `src/engine/` — framework-agnostic TypeScript for the AST, compiler, rules, guardrails, diffs, and snapshots.
-- `src/adapters/` — Open-Meteo integration and deterministic regional fallbacks.
-- `src/ui/` — React host page, Signal Simulator, and Rebuild Inspector.
+- `src/engine/` — framework-agnostic TypeScript for the AST/parser, mutation compiler, bandit, motion governor, contrast, verification, diffs, and snapshots.
+- `src/sdk/` — lightweight browser runtime for verified DOM application, engagement tracking, session stickiness, rollback, and embed/policy export.
+- `src/adapters/` — LLM strategist providers, deterministic fallback strategist, and context signals.
+- `src/ui/` — React multi-site/custom-HTML workbench, visitor personas, cohort simulator, and intelligence inspector.
+- `tests/` — deterministic engine, adapter, SDK, and workbench coverage.
 
 ## Local development
 
 ```bash
 npm install
 npm run dev
+npm run typecheck
 npm test
 npm run build
 ```
 
-See the [Evidence Pack](EVIDENCE_PACK.md) for stage-by-stage implementation evidence.
+See the [Evidence Pack](EVIDENCE_PACK.md) for implementation and verification evidence.
 
 ## License
 

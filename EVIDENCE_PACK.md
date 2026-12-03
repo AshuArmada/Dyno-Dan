@@ -1,63 +1,68 @@
-# Codex Evidence Pack — PulseMorph (`Dyno-Dan`)
+# Codex Evidence Pack — Dyno-Dan v2 (`PulseMorph`)
 
-**Repository:** `git@github.com:AshuArmada/Dyno-Dan.git` (Apache-2.0 License preserved)  
-**Product:** Autonomous Region- & Event-Driven Self-Rebuilding Live Event Portal with Verification Gate & Snapshot Auto-Rollback  
+**Repository:** `git@github.com:AshuArmada/Dyno-Dan.git` (Apache-2.0 [LICENSE](LICENSE) preserved)  
+**Product:** Guardrail-Protected, Two-Brain Autonomous Website Optimization Engine & Drop-In DOM SDK  
 **Codex CLI Version:** `codex-cli 0.173.0`  
-**Expected Live URL (GitHub Pages):** `https://ashuarmada.github.io/Dyno-Dan/` *(configured via `.github/workflows/deploy-pages.yml` with `base: "./"`; becomes active once pushed and GitHub Pages source is set to GitHub Actions)*  
-**Runnable Local Release:** `npm install && npm run dev` (or `npm run build` -> static `dist/`)
+**Expected Live URL (GitHub Pages):** `https://ashuarmada.github.io/Dyno-Dan/` *(configured in [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml) with `base: "./"`; becomes active after pushing `main` and setting GitHub Pages Source = GitHub Actions)*  
+**Runnable Local Release:** `npm install && npm run dev` (or `npm run build` → portable static `dist/`)
 
 ---
 
 ## 1. Problem Worth Solving & Originality
 
-Modern event, ticketing, and storefront pages go stale fast during regional weather disruptions, traffic spikes, flash ticket drops, and local holidays—while naive dynamic page mutators risk breaking accessibility contrast, dropping critical CTAs, or overloading users during traffic surges.
+Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mutiny) are heavy, closed enterprise SaaS platforms that require manual variant authoring, risk breaking WCAG contrast or hiding CTAs, and lack a lightweight open-source runtime that protects heavy motion/parallax scenes.
 
-**PulseMorph (`Dyno-Dan`)** solves this with a deterministic, guardrail-protected page compiler:
-- **Live & Simulated Signal Ingestion:** Tracks 5 regions (`Tokyo`, `Mumbai`, `London`, `New York`, `Berlin`) via Open-Meteo current weather + IANA local time with deterministic offline fallbacks, 5 operational/event modes, and a continuous **Autonomous Drift Loop**.
-- **Structural Self-Rebuilding:** Recompiles the Page AST (layout slots, section priority, collapsed vs. visible density, reduced motion, localization, currency, °C/°F) rather than merely swapping theme colors.
-- **Verification Gate & Auto-Rollback:** Every candidate rebuild passes an ordered gate (**AST validity -> required primary CTA -> mathematical WCAG 2.1 contrast -> surge complexity budget**). Injecting any of 4 fault classes demonstrates immediate rejection and restoration of the last healthy snapshot with a live structural diff and audit log.
+**Dyno-Dan v2** solves this with a **Two-Brain Hybrid Architecture** that operates on **any target website** with near-static origin server load:
+- **Brain 2 — Real-Time Contextual Thompson Sampling Bandit (`< 2 ms`, client/edge):**
+  - Selects among verified layout/style/CTA/motion variants using anonymous context buckets (`region`, `device`, `timeBucket`, `visitorType`, `network`, `reducedMotionPref`).
+  - Supports `sessionStorage` stickiness, Beta posteriors, safe global cold-start priors, and hourly exponential decay (`DECAY_UNIT_MS = 3,600,000`) so learning adapts smoothly without forgetting recent visits.
+- **Brain 1 — Async LLM Mutation Strategist (On-Demand):**
+  - Runs offline/on-demand (zero per-visitor latency or origin melt). Supports **optional BYO OpenAI-compatible/Ollama endpoints** (credentials kept strictly in memory) plus a **zero-key deterministic telemetry-aware fallback strategist** producing structured JSON mutation arms + plain-English UX insights.
+- **Universal Targets, Safe Custom HTML & 3-Tier Motion/Parallax Governor:**
+  - Operates across 3 distinct target archetypes (`cloud-saas`, `online-store`, `motion-studio`) **plus** safe user-pasted Custom HTML (`parseCustomHtmlToAST`—zero `innerHTML`/`dangerouslySetInnerHTML`/`eval`).
+  - Selects `full-parallax`, `reduced-motion`, or `static-lite` by device/network/preference, while preserving `[data-dyno-lock]`, `<canvas>`, `<video>`, and `<form>` containers without remounting.
+- **Mandatory Verification Gate & Rollback:**
+  - Every candidate—local or LLM-generated—must pass AST validity, required primary CTA presence, mathematical WCAG 2.1 contrast (`>= 4.5:1` text, `>= 3:1` accent), safe-link validation (`#`, `/`, `https:` only), `prefers-reduced-motion`, and complexity/motion budgets before admission or rendering.
 
 ---
 
-## 2. SDLC Lifecycle Coverage & Model / Reasoning-Effort Discipline
+## 2. Lifecycle Coverage & Model / Reasoning-Effort Discipline
 
-Every stage of the software lifecycle was executed via real `codex exec` / `codex exec review` sessions with deliberate **model**, **reasoning-effort**, and **sandbox** pairing:
+> **Pivot Note:** Initial v1 commits (`3291bb4`..`ca9d376`) prototyped a single regional festival page. After evaluating product-market fit, we pivoted cleanly (`018ec28` onward) to the true universal **Dyno-Dan v2** optimization engine, SDK, and Two-Brain ML workbench—replacing obsolete v1 modules while preserving Apache-2.0 `LICENSE` and full Codex traceability.
 
 | Stage | Scope | Model | Effort | Sandbox | Codex Thread ID | Commit | Stage Record |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **0. Repo & Rules** | `.gitignore`, `AGENTS.md`, license sync | — | — | setup | — | `3291bb4` | — |
-| **1. Discovery & Spec** | System architecture, AST contract, WCAG/surge math, test plan | `gpt-6-luna` | `high` | `read-only` | `01a23b82-cae6-7771-9f7a-12af8bf8e2fb` | `2c0e3ad` | [01-spec.md](evidence/stages/01-spec.md) |
-| **2. Core Engine** | Pure TS `src/engine/` (AST, compiler, rules, WCAG, gate, diff, snapshots) | `gpt-6-luna` | `high` | `workspace-write` | `01a23b86-34ac-7b02-b69e-9a7e57b16842` | `83f33aa` | [02-engine.md](evidence/stages/02-engine.md) |
-| **2b. Typecheck Fix** | Fix unclosed generic in `src/engine/ast.ts` | `gpt-6-luna` | `medium` *(after `low` missed `npx.ps1`)* | `workspace-write` | `01a23b90-1cf5-74a2-b2bc-27a42d8ee521` | `83f33aa` | [02-engine.md](evidence/stages/02-engine.md) |
-| **3. Adapters & UI** | `src/adapters/` (Open-Meteo + fallback) & `src/ui/` split-screen portal | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a23b91-db8a-7ff0-b8ed-3311566a1258` | `bd69599` | [03-ui.md](evidence/stages/03-ui.md) |
-| **4. Test Matrix** | 6 Vitest suites (`tests/engine/`, `tests/adapters/`, `tests/integration/`) | `gpt-5.6-luna` | `medium` -> `low` | `workspace-write` | `01a23b97-8b22-77b1-bd44-f5040b918e34` | `25a0a0b` | [04-tests.md](evidence/stages/04-tests.md) |
-| **5. Security & Code Review** | Independent diff review vs. initial commit | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a23ba5-0fb5-7c03-8573-ac9cba580ebc` | `cadfa10` | [05-review.md](evidence/stages/05-review.md) |
-| **6. Targeted Fixes** | Fix Stage 5 findings + add 4 regression tests | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a23ba6-bf0f-7943-9cec-b92a0a1d49fe` | `de03029` | [06-fixes.md](evidence/stages/06-fixes.md) |
-| **7. CI, Docs & Release** | `vite.config.ts` `base`, CI/Pages YAML, `README.md`, `EVIDENCE_PACK.md` | `gpt-5.6-luna` | `low` | `workspace-write` | `01a23baf-97f4-7403-990e-86070e63ad91` | *(Stage 7)* | [07-release.md](evidence/stages/07-release.md) |
+| **v2-0. Rules & Plan** | Update `AGENTS.md` for Two-Brain SDK & security boundaries | — | — | setup | — | `018ec28` | — |
+| **v2-1. Spec & Contracts** | System spec, AST, Bandit, Verification Gate & SDK contracts | `gpt-6-luna` | `high` | `read-only` | `01a23be9-9e79-7613-bfe5-03531a3fe9e3` | `3f829b1` | [v2-stage-01-spec.md](evidence/stages/v2-stage-01-spec.md) |
+| **v2-2. Core Engine & ML** | Pure TS `src/engine/` (AST/parser, mutator, Thompson Bandit, WCAG, gate, diff, snapshots) | `gpt-6-luna` | `high` | `workspace-write` | `01a23beb-d3d6-7831-a0cf-1a02e0383566` | `7fe3ac8` | [v2-stage-02-engine.md](evidence/stages/v2-stage-02-engine.md) |
+| **v2-3. SDK & Adapters** | Portable DOM SDK (`src/sdk/`) & Two-Brain strategist/context adapters (`src/adapters/`) | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a23bf1-c67f-79c2-8aa0-b03c41c7b826` | `c98e661` | [v2-stage-03-sdk-adapters.md](evidence/stages/v2-stage-03-sdk-adapters.md) |
+| **v2-4. Workbench UI** | Multi-site & Custom-HTML workbench (`src/ui/`) + Guardrail Lab + SDK exporter | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a23c67-933d-76f3-9c3a-f33865046fae` | `99e92da` | [v2-stage-04-ui.md](evidence/stages/v2-stage-04-ui.md) |
+| **v2-5. Test Matrix** | 7 deterministic suites covering engine, bandit convergence, parser, strategist, SDK & UI | `gpt-5.6-luna` | `medium` → `low` | `workspace-write` | `01a23c6c-f554-7e81-ae3c-61bfebbd97bf` / `01a23c74-d83b-76f0-bb0e-8cffbed7adca` | `62f6fcf` | [v2-stage-05-tests.md](evidence/stages/v2-stage-05-tests.md) |
+| **v2-6a. Independent Review** | Full diff review (`codex exec review --base 018ec28`) | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a23c76-27c3-7260-8be1-26abbfcf859c` | `a0042e2` | [v2-stage-06-review.md](evidence/stages/v2-stage-06-review.md) |
+| **v2-6b. Review Fixes** | Fix all 4 P1/P2 findings + add regression assertions | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a23c79-2168-7b03-af09-452565d35c26` | `567fb9b` | [v2-stage-06-fixes.md](evidence/stages/v2-stage-06-fixes.md) |
+| **v2-7. Docs & Release** | Update `README.md`, verify CI/Pages workflows, assemble `EVIDENCE_PACK.md` | `gpt-5.6-luna` | `low` | `workspace-write` | `01a23c7d-a7f4-74e3-af33-51821fe9c573` | *(Stage 7)* | [v2-stage-07-release.md](evidence/stages/v2-stage-07-release.md) |
 
-### Why This Discipline Matters
-- **`gpt-6-luna` + `high` reasoning** was reserved for high-leverage, cross-cutting work: Stage 1 system specification (`read-only`), Stage 2 pure compiler/WCAG/rollback invariants, and Stage 5 independent `codex exec review`.
-- **`gpt-5.6-luna` + `medium` reasoning** handled well-specified implementation work: Stage 3 adapters/UI, Stage 4 test authoring, and Stage 6 targeted bug fixes.
-- **`gpt-5.6-luna` + `low` reasoning** handled bounded, deterministic tasks: Stage 4 test-selector alignment, Stage 7 `README.md`, and CI/Pages YAML.
-- **Observed Calibration Lesson:** When a `low`-effort run in Stage 2 didn't catch the PowerShell `npx.ps1` shim issue inside the sandbox, escalating to `medium` with an explicit `node ./node_modules/typescript/bin/tsc --noEmit` target resolved it cleanly.
+### Why This Model & Reasoning-Effort Discipline Matters
+- **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
+- **`gpt-5.6-luna` (`medium`):** Used for interface-bound SDK/UI implementation (`v2-3`, `v2-4`), initial test generation (`v2-5`), and targeted review-finding fixes (`v2-6b`).
+- **`gpt-5.6-luna` (`low`):** Used strictly for bounded, deterministic tasks: test-selector alignment (`v2-5`) and documentation updates (`v2-7`).
 
 ---
 
 ## 3. Codex Capability Use & Fit
 
-- **`AGENTS.md` Contract:** Enforced strict architectural separation (`src/engine/` pure TS with zero React/DOM imports), XSS safety (no `dangerouslySetInnerHTML`/`eval`), verification commands, and timer cleanup rules across every Codex stage.
-- **Sandbox Isolation:** Enforced `--sandbox read-only` for Stage 1 specification (`-o docs/SPEC.md`) and `codex exec review` for Stage 5 review, versus `--sandbox workspace-write` for implementation stages.
-- **Machine-Readable Telemetry (`--json`):** Every Codex invocation emitted JSONL telemetry capturing thread IDs, command executions, and token/reasoning usage.
-- **Real Review Catch (Stage 5 -> Stage 6):** `codex exec review --base 46b48e9...` ([full report](evidence/logs/stage-05-review-report.md)) caught 3 genuine P2 defects before release:
-  1. `isDaytime()` in `src/engine/rules.ts` failed to parse locale-formatted `localTime` strings (preventing night-mode switching).
-  2. `fault` persisted in `signalsRef.current` in `src/ui/App.tsx` across subsequent rebuilds until manual refresh.
-  3. Tokyo and Berlin localization dictionaries in `src/engine/ast.ts` contained UTF-8 mojibake.
+- **`AGENTS.md` Enforcement:** Strictly kept `src/engine/` free of React/DOM imports (`rg` verified), banned `dangerouslySetInnerHTML`/`innerHTML`/`eval`, and mandated post-edit `tsc`, `vitest`, and `vite build`.
+- **Sandbox Discipline:** Enforced `--sandbox read-only -o docs/SPEC.md` during specification and `codex exec review --base 018ec28` during independent audit, isolating mutations to `--sandbox workspace-write`.
+- **Real Review Impact (`v2-6a` → `v2-6b`):** `codex exec review` ([report](evidence/logs/v2-stage-06-review-report.md)) uncovered 4 real defects before release:
+  1. **[P1] `src/engine/bandit.ts`:** Millisecond-vs-hour decay exponent (`0.995 ** elapsedMs`) erased posterior learning in ~1 second.
+  2. **[P1] `src/ui/App.tsx`:** Candidate arms were not filtered/normalized through `VerificationGate` prior to bandit selection/rendering.
+  3. **[P2] `src/sdk/domMutator.ts`:** CSS `order` had no effect on ordinary block-layout host pages without applying and restoring `flex` column layout.
+  4. **[P2] `src/engine/mutator.ts` & `diff.ts`:** Compiled AST omitted `collapsed` state, hiding collapsed sections from structural diffs.
 
 ---
 
 ## 4. Verified Engineering Results (After Final Edits)
 
-- **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` -> **exit `0`** (zero errors).
-- **Automated Tests:** `node ./node_modules/vitest/vitest.mjs run` -> **6 test files passed (6), 37 tests passed (37)** (`contrast.test.ts`: 3, `verification.test.ts`: 10, `snapshots.test.ts`: 2, `compiler.test.ts`: 12, `openMeteo.test.ts`: 6, `app.test.tsx`: 4).
-- **Production Bundle:** `node ./node_modules/vite/bin/vite.js build` -> **43 modules transformed, built in `892ms`** (`dist/index.html`, `dist/assets/index-DNWL4z0G.css`, `dist/assets/index-C4rOq7Kk.js`).
-- **Engine Purity Check:** Verified zero `react`, `document.`, or `window.` references in `src/engine/*.ts`.
+- **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` → **exit `0`** (covering `src/` and `tests/`).
+- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **7 test files passed (7), 21 tests passed (21)** (`contrast.test.ts`: 2, `verification.test.ts`: 4, `siteAst.test.ts`: 3, `bandit.test.ts`: 4, `llmStrategist.test.ts`: 3, `domMutator.test.ts`: 4, `workbench.test.tsx`: 1).
+- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **46 modules transformed, built in `982ms`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
