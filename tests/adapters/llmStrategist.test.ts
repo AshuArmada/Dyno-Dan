@@ -14,6 +14,12 @@ describe("LLM mutation strategist", () => {
     const one = await proposeMutationVariants(input); const two = await proposeMutationVariants(input);
     expect(one).toEqual(two); expect(one.mode).toBe("fallback"); expect(one.insight).toMatch(/[A-Za-z]/); expect(one.acceptedArms[0]).toHaveProperty("sectionOrder");
   });
+  it("keeps a locked scene pinned in fallback proposals and adds illustrative regional context", async () => {
+    const studio = BUILTIN_TARGETS["motion-studio"]; const studioArms = [...BUILTIN_ARM_CATALOG["motion-studio"]];
+    const result = await proposeMutationVariants({ ast: studio, policy: createInitialPolicyState(studioArms.map(item => item.id)), existingArms: studioArms, environment: { ...environment, context: { ...context, region: "IN" } }, now: Date.parse("2026-03-01T00:00:00Z") });
+    for (const candidate of result.acceptedArms) expect(candidate.sectionOrder.indexOf("studio-scene")).toBe(studio.sections.findIndex(section => section.id === "studio-scene"));
+    expect(result.insight).toMatch(/Illustrative Holi visual preset/);
+  });
   it("uses a BYO endpoint without persisting the API key", async () => {
     const arm = { ...arms[0], id: "remote-arm" };
     const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ insight: "Remote plan", candidates: [arm] }) } }] }), { status: 200 }));

@@ -1,23 +1,14 @@
-import type { BanditPolicyState, MutationVariantArm } from "../engine";
-
-export interface PersistedSiteState { version: number; siteId: string; arms: MutationVariantArm[]; policy: BanditPolicyState; evolvedCount: number; updatedAt: number }
+import { isValidMutationArmShape, type BanditPolicyState, type MutationVariantArm, type PersistedSiteState } from "../engine";
+export type { PersistedSiteState } from "../engine";
 const KEY_PREFIX = "dyno-dan-site:";
 function storage(): Storage | undefined { try { return globalThis.localStorage; } catch { return undefined; } }
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 const onlyKeys = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).every(key => keys.includes(key));
-const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === "string");
-function validArm(value: unknown): value is MutationVariantArm {
-  if (!isRecord(value) || !onlyKeys(value, ["id", "layoutMode", "sectionOrder", "collapsedIds", "ctaPlacement", "themePalette", "density", "motionTier", "copyOverrides"]) || typeof value.id !== "string" || !value.id || !["split-hero", "compact-stack", "two-col-fast", "parallax-showcase"].includes(String(value.layoutMode)) || !strings(value.sectionOrder) || !strings(value.collapsedIds) || !["hero", "sticky-bottom", "full-width-fast"].includes(String(value.ctaPlacement)) || !["compact", "comfortable", "spacious"].includes(String(value.density)) || !["full-parallax", "reduced-motion", "static-lite"].includes(String(value.motionTier)) || !isRecord(value.themePalette)) return false;
-  const palette = value.themePalette;
-  if (!onlyKeys(palette, ["background", "foreground", "accent", "ctaBackground", "ctaForeground"])) return false;
-  if (![palette.background, palette.foreground, palette.accent, palette.ctaBackground, palette.ctaForeground].every(color => typeof color === "string" && /^#[\da-f]{6}$/i.test(color))) return false;
-  if (value.copyOverrides !== undefined && (!isRecord(value.copyOverrides) || !Object.values(value.copyOverrides).every(text => typeof text === "string"))) return false;
-  return true;
-}
+const validArm = (value: unknown): value is MutationVariantArm => isValidMutationArmShape(value);
 function validPosterior(value: unknown, key: string): boolean { return isRecord(value) && onlyKeys(value, ["armId", "alpha", "beta", "updatedAt"]) && value.armId === key && typeof value.alpha === "number" && Number.isFinite(value.alpha) && value.alpha > 0 && typeof value.beta === "number" && Number.isFinite(value.beta) && value.beta > 0 && typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt); }
 function validPolicy(value: unknown): value is BanditPolicyState {
   if (!isRecord(value) || !onlyKeys(value, ["version", "globalPriors", "contextPosteriors", "decayFactor"]) || typeof value.version !== "number" || !Number.isInteger(value.version) || value.version < 1 || typeof value.decayFactor !== "number" || !Number.isFinite(value.decayFactor) || value.decayFactor < 0 || value.decayFactor > 1 || !isRecord(value.globalPriors) || !isRecord(value.contextPosteriors)) return false;
-  if (!Object.entries(value.globalPriors).every(([id, p]) => validPosterior(p, id))) return false;
+  if (Object.keys(value.globalPriors).some(key => ["__proto__", "constructor", "prototype"].includes(key)) || !Object.entries(value.globalPriors).every(([id, p]) => validPosterior(p, id))) return false;
   const contextKeyPattern = /^(RU|IN|US|DE|JP)\|(desktop|mobile)\|(day|night)\|(new|returning)\|(fast|slow)\|(motion|reduced)$/;
   return Object.entries(value.contextPosteriors).every(([key, row]) => contextKeyPattern.test(key) && isRecord(row) && Object.entries(row).every(([id, p]) => validPosterior(p, id)));
 }

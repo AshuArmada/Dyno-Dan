@@ -20,5 +20,6 @@ Thumbs.db
 # Local Scratch & Raw Uncurated Temp Files
 *.tmp
 *.bak
+*.secret
 plan.md
 evidence/logs/raw/

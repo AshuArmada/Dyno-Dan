@@ -11,19 +11,25 @@ export const PERSONA_PRESETS = COMPARISON_PERSONAS;
 export interface VisitorOrigin { region: Region; countryCode: string; city?: string; timeZone: string; locale: string; source: "geo-ip" | "browser-intl" | "manual"; detectedAt: number }
 function regionFromSignals(timeZone: string, language: string | undefined): Region { const zone = timeZone.toLowerCase(); const value = (language ?? "").toLowerCase(); if (zone.includes("kolkata") || zone.includes("calcutta") || value.startsWith("hi") || value.startsWith("en-in")) return "IN"; if (zone.includes("moscow") || value.startsWith("ru")) return "RU"; if (zone.includes("berlin") || value.startsWith("de")) return "DE"; if (zone.includes("tokyo") || value.startsWith("ja")) return "JP"; return "US"; }
 function regionFromLanguage(language: string | undefined): Region { return regionFromSignals("", language); }
-function browserOrigin(now: number): VisitorOrigin { let timeZone = "UTC"; let locale = "en-US"; try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || timeZone; } catch { /* safe fallback */ } try { locale = globalThis.navigator?.language || locale; } catch { /* safe fallback */ } return { region: regionFromSignals(timeZone, locale), countryCode: regionFromSignals(timeZone, locale), timeZone, locale, source: "browser-intl", detectedAt: now }; }
+function localeCountry(locale: string): string { const parts = locale.replace(/_/g, "-").split("-").slice(1); return parts.find(part => /^[A-Za-z]{2}$/.test(part) || /^\d{3}$/.test(part))?.toUpperCase() ?? ""; }
+function browserOrigin(now: number): VisitorOrigin { let timeZone = "UTC"; let locale = "en-US"; try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || timeZone; } catch { /* safe fallback */ } try { locale = globalThis.navigator?.language || locale; } catch { /* safe fallback */ } const region = regionFromSignals(timeZone, locale); const countryCode = localeCountry(locale) || region; return { region, countryCode, timeZone, locale, source: "browser-intl", detectedAt: now }; }
 function readNetwork(): Network { try { const connection = (globalThis.navigator as Navigator & { connection?: { effectiveType?: string } } | undefined)?.connection; return connection?.effectiveType && ["slow-2g", "2g", "3g"].includes(connection.effectiveType) ? "slow" : "fast"; } catch { return "fast"; } }
 function readReducedMotion(): boolean { try { return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false; } catch { return false; } }
-function readVisitorType(): VisitorType {
-  for (const name of ["localStorage", "sessionStorage"] as const) {
-    try { const storage = globalThis[name]; const seen = storage.getItem("dyno-dan-visitor-seen"); storage.setItem("dyno-dan-visitor-seen", "1"); return seen === "1" ? "returning" : "new"; } catch { /* Try session storage only when local storage is unavailable. */ }
-  }
-  return "new";
+export function readVisitorType(): VisitorType {
+  try { const type = globalThis.sessionStorage?.getItem("dyno-dan-session-visitor-type"); if (type === "new" || type === "returning") return type; } catch { /* storage is optional */ }
+  try { return globalThis.localStorage?.getItem("dyno-dan-visitor-seen") === "1" ? "returning" : "new"; } catch { return "new"; }
+}
+export function recordVisitorSessionStart(): VisitorType {
+  const current = readVisitorType();
+  try { const storage = globalThis.sessionStorage; if (storage?.getItem("dyno-dan-session-visitor-type") === "new" || storage?.getItem("dyno-dan-session-visitor-type") === "returning") return readVisitorType(); } catch { /* storage is optional */ }
+  try { globalThis.sessionStorage?.setItem("dyno-dan-session-visitor-type", current); } catch { /* storage is optional */ }
+  try { globalThis.localStorage?.setItem("dyno-dan-visitor-seen", "1"); } catch { /* storage is optional */ }
+  return current;
 }
 export function detectBrowserContext(): BanditContext { const width = typeof globalThis.innerWidth === "number" ? globalThis.innerWidth : 1024; const hour = new Date().getHours(); return { region: regionFromLanguage(globalThis.navigator?.language), device: width < 768 ? "mobile" : "desktop", timeBucket: hour >= 6 && hour < 18 ? "day" : "night", visitorType: readVisitorType(), network: readNetwork(), reducedMotionPref: readReducedMotion() }; }
 export async function detectVisitorOrigin(options: { fetcher?: typeof fetch; timeoutMs?: number; now?: () => number; allowGeoIp?: boolean } = {}): Promise<{ origin: VisitorOrigin; context: BanditContext }> {
-  const now = options.now ?? Date.now; const detectedAt = now(); const fallback = browserOrigin(detectedAt); const width = typeof globalThis.innerWidth === "number" ? globalThis.innerWidth : 1024;
-  const browserContext = (): BanditContext => ({ region: fallback.region, device: width < 768 ? "mobile" : "desktop", timeBucket: new Date(detectedAt).getHours() >= 6 && new Date(detectedAt).getHours() < 18 ? "day" : "night", visitorType: readVisitorType(), network: readNetwork(), reducedMotionPref: readReducedMotion() });
+  const now = options.now ?? Date.now; const detectedAt = now(); const fallback = browserOrigin(detectedAt); const width = typeof globalThis.innerWidth === "number" ? globalThis.innerWidth : 1024; const visitorType = recordVisitorSessionStart();
+  const browserContext = (): BanditContext => ({ region: fallback.region, device: width < 768 ? "mobile" : "desktop", timeBucket: new Date(detectedAt).getHours() >= 6 && new Date(detectedAt).getHours() < 18 ? "day" : "night", visitorType, network: readNetwork(), reducedMotionPref: readReducedMotion() });
   if (options.allowGeoIp !== true) return { origin: fallback, context: browserContext() };
   const fetcher = options.fetcher ?? (typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : undefined); const timeoutMs = options.timeoutMs ?? 1800;
   if (!fetcher) return { origin: fallback, context: browserContext() };

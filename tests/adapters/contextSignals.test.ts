@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { detectVisitorOrigin } from "../../src/adapters/contextSignals";
+import { detectBrowserContext, detectVisitorOrigin, readVisitorType } from "../../src/adapters/contextSignals";
 
 describe("visitor origin detection", () => {
   it("parses geo-ip responses without exposing an IP", async () => {
@@ -33,5 +33,14 @@ describe("visitor origin detection", () => {
     sessionStorage.clear();
     const returning = await detectVisitorOrigin({ fetcher, allowGeoIp: false });
     expect(returning.context.visitorType).toBe("returning"); expect(localStorage.getItem("dyno-dan-visitor-seen")).toBe("1"); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("reads visitor type without mutating storage and honors the session snapshot first", () => {
+    localStorage.clear(); sessionStorage.clear();
+    const sessionSet = vi.spyOn(Storage.prototype, "setItem");
+    expect(detectBrowserContext().visitorType).toBe("new"); expect(sessionSet).not.toHaveBeenCalled();
+    localStorage.setItem("dyno-dan-visitor-seen", "1"); sessionStorage.setItem("dyno-dan-session-visitor-type", "new");
+    expect(readVisitorType()).toBe("new");
+    sessionStorage.setItem("dyno-dan-session-visitor-type", "returning"); expect(readVisitorType()).toBe("returning");
+    sessionSet.mockRestore();
   });
 });

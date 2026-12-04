@@ -28,5 +28,13 @@ describe("target site AST", () => {
   it("accepts only local fragment/path and HTTPS links", () => {
     expect(["#x", "/x", "https://example.com/x"].every(isSafeHref)).toBe(true);
     expect(["//evil.example", "javascript:alert(1)", "data:text/html,x", "vbscript:bad"].some(isSafeHref)).toBe(false);
+    expect(["/\\evil", "https://example.com\\@evil.test", "/%5cfoo", "/%00", "/%1f", "/%7f", "/x\u0000y", "https://"].some(isSafeHref)).toBe(false);
+  });
+
+  it("keeps nested div content inside its enclosing semantic section", () => {
+    const result = parseCustomHtmlToAST(`<section class="features" id="features"><h2>Capabilities</h2><div class="inner"><div><p>Nested detail</p></div></div></section>`);
+    const section = result.ast.sections.find(item => item.id === "features");
+    expect(section?.text).toContain("Nested detail");
+    expect(section?.heading).toBe("Capabilities");
   });
 });

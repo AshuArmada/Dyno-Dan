@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, compileMutatedAST, createSnapshotStore, diffAST, resolveEffectiveMotionTier, verifyCandidateArm } from "../../src/engine";
+import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, compileMutatedAST, createSnapshotStore, diffAST, isValidMutationArmShape, isValidThemePalette, resolveEffectiveMotionTier, verifyCandidateArm } from "../../src/engine";
 import type { BanditContext, VerificationEnvironment } from "../../src/engine";
 
 const context: BanditContext = { region: "US", device: "desktop", timeBucket: "day", visitorType: "new", network: "fast", reducedMotionPref: false };
@@ -21,6 +21,24 @@ describe("verification gate, diffs, and snapshots", () => {
     expect(resolveEffectiveMotionTier("full-parallax", { network: "slow" })).toBe("reduced-motion");
     expect(verifyCandidateArm(ast, arm, { ...env, prefersReducedMotion: true }).issues.map(issue => issue.code)).toContain("reduced-motion-violation");
     expect(verifyCandidateArm(ast, arm, { ...env, context: { ...context, network: "slow" }, performanceTier: "constrained", surgeMode: true }).issues.map(issue => issue.code)).toContain("performance-budget-exceeded");
+  });
+  it("requires exact permutations, locked pinning, and validated copy permissions", () => {
+    expect(verifyCandidateArm(ast, { ...arm, sectionOrder: arm.sectionOrder.slice(1) }, env).accepted).toBe(false);
+    expect(verifyCandidateArm(ast, { ...arm, sectionOrder: ["studio-hero", "studio-proof", "studio-scene", "studio-gallery", "studio-cta"] }, env).issues.some(issue => issue.message.includes("Locked sections"))).toBe(true);
+    expect(verifyCandidateArm(ast, { ...arm, collapsedIds: ["studio-cta"] }, env).accepted).toBe(false);
+    const copy = { ...BUILTIN_ARM_CATALOG["cloud-saas"][0], copyOverrides: { "saas-hero.heading": "A clearer heading" } };
+    expect(verifyCandidateArm(BUILTIN_TARGETS["cloud-saas"], copy, env).accepted).toBe(false);
+    expect(verifyCandidateArm(BUILTIN_TARGETS["cloud-saas"], copy, { ...env, allowCopyOverrides: true }).accepted).toBe(true);
+    expect(verifyCandidateArm(BUILTIN_TARGETS["cloud-saas"], { ...copy, copyOverrides: { "saas-cta.heading": "Try this" } }, { ...env, allowCopyOverrides: true }).accepted).toBe(false);
+    expect(verifyCandidateArm(BUILTIN_TARGETS["cloud-saas"], { ...copy, copyOverrides: { "saas-hero.heading": "Visit example.com today" } }, { ...env, allowCopyOverrides: true }).accepted).toBe(false);
+  });
+  it("validates strict arm enums, safe palette keys, and bounded copy override data", () => {
+    expect(isValidThemePalette({ background: "#fff", foreground: "#000000", accent: "#12345678", ctaBackground: "#000000", ctaForeground: "#ffffff" })).toBe(true);
+    expect(isValidMutationArmShape({ ...arm, density: "dense" })).toBe(false);
+    expect(isValidMutationArmShape({ ...arm, copyOverrides: { "studio-hero.heading": "A safe heading" } })).toBe(true);
+    expect(isValidMutationArmShape({ ...arm, copyOverrides: { "studio-hero.heading": "https://example.com" } })).toBe(false);
+    expect(isValidMutationArmShape({ ...arm, copyOverrides: Object.fromEntries(Array.from({ length: 21 }, (_, index) => [`section${index}.text`, "copy"])) })).toBe(false);
+    expect(isValidMutationArmShape({ ...arm, themePalette: { ...arm.themePalette, constructor: "x" } })).toBe(false);
   });
   it("reports structural changes and preserves locked sections during compilation", () => {
     const next = compileMutatedAST(ast, { ...arm, sectionOrder: ["studio-cta", "studio-hero", "studio-proof", "studio-gallery", "studio-scene"] });

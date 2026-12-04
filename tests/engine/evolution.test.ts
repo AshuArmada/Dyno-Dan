@@ -47,4 +47,12 @@ describe("genetic arm evolution", () => {
     const result = evolveVariantGeneration({ ast, arms, policy, environment, maxPoolSize: arms.length, random: random(0.27), now: () => 131 });
     expect(result.prunedArmIds).toContain(arms[1].id);
   });
+  it("keeps a mature weak arm when its 95% credible interval overlaps the mature leader", () => {
+    const policy = createInitialPolicyState(arms.map(a => a.id));
+    const priors = policy.globalPriors as Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>;
+    priors[arms[1].id] = { armId: arms[1].id, alpha: 5, beta: 27, updatedAt: 0 };
+    priors[arms[2].id] = { armId: arms[2].id, alpha: 10, beta: 22, updatedAt: 0 };
+    const result = evolveVariantGeneration({ ast, arms, policy, environment, maxPoolSize: arms.length, random: random(0.27), now: () => 132 });
+    expect(result.prunedArmIds).toEqual([]);
+  });
 });

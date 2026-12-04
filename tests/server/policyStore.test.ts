@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PolicyStore } from "../../server/policyStore";
 import { createPolicyServer } from "../../server";
@@ -12,49 +12,78 @@ const arm = BUILTIN_ARM_CATALOG["cloud-saas"][0];
 const environment = { context, prefersReducedMotion: false, performanceTier: "standard" as const, surgeMode: false };
 const files: string[] = [];
 const dataFile = () => { const path = join("server", "data", `test-policy-${Date.now()}-${Math.random().toString(36).slice(2)}.json`); files.push(path); return path; };
-afterEach(() => { for (const file of files.splice(0)) { try { unlinkSync(file); } catch { /* test cleanup */ } } });
+afterEach(() => { for (const file of files.splice(0)) { for (const target of [file, `${file}.secret`]) { try { unlinkSync(target); } catch { /* test cleanup */ } } } });
 
 describe("shared policy backend", () => {
-  it("shares persisted Visitor A learning with Visitor C and upgrades bounce to click once", () => {
+  it("shares persisted Visitor A learning with Visitor C and upgrades bounce to click once", async () => {
     const path = dataFile(); const visitorA = new PolicyStore(path); visitorA.getPolicy(ast.siteId);
     visitorA.recordSessionReward({ siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: "visitor-a" });
+    await visitorA.flush();
     const visitorC = new PolicyStore(path); const bounced = visitorC.getPolicy(ast.siteId)!;
     expect(bounced.policy.contextPosteriors[encodeContextKey(context)][arm.id].beta).toBe(2);
     const converted = visitorC.recordSessionReward({ siteId: ast.siteId, context, armId: arm.id, reward: 1, sessionId: "visitor-a" }).state!;
     expect(converted.policy.contextPosteriors[encodeContextKey(context)][arm.id]).toMatchObject({ alpha: 2, beta: 1 });
     const duplicate = visitorC.recordSessionReward({ siteId: ast.siteId, context, armId: arm.id, reward: 1, sessionId: "visitor-a" }).state!;
     expect(duplicate.policy.contextPosteriors[encodeContextKey(context)][arm.id]).toMatchObject({ alpha: 2, beta: 1 });
+    await visitorC.flush();
   });
-  it("serves HTTP policy, reward upgrades, rejects unsafe arms, and increments reset version", async () => {
-    const path = dataFile(); const server = createPolicyServer({ dataPath: path }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+  it("serves HTTP policy, verifies session/admin tokens, rejects unsafe arms, and increments reset version", async () => {
+    const path = dataFile(); const server = createPolicyServer({ dataPath: path, adminSecret: "test-admin-secret" }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
     const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind");
     const base = `http://127.0.0.1:${address.port}`;
     try {
       const health = await fetch(`${base}/api/health`); expect((await health.json()).ok).toBe(true);
-      expect((await fetch(`${base}/api/policy?siteId=${ast.siteId}`)).ok).toBe(true);
-      const post = (url: string, payload: unknown) => fetch(`${base}${url}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
-      await post("/api/arms/admit", { siteId: ast.siteId, arm, ast, environment });
-      const reward = { siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: "http-visitor" };
+      const policyResponse = await fetch(`${base}/api/policy?siteId=${ast.siteId}`); expect(policyResponse.ok).toBe(true); const policy = await policyResponse.json() as { sessionId: string; sessionToken: string; policy: { version: number } };
+      const post = (url: string, payload: unknown, headers: Record<string, string> = {}) => fetch(`${base}${url}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(payload) });
+      expect((await post("/api/reset", { siteId: ast.siteId })).status).toBe(401);
+      await post("/api/arms/admit", { siteId: ast.siteId, arm, ast, environment }, { "x-dyno-admin-token": "test-admin-secret" });
+      const reward = { siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: policy.sessionId, sessionToken: policy.sessionToken };
+      expect((await post("/api/reward", { ...reward, sessionToken: "bad" })).status).toBe(401);
       expect((await post("/api/reward", reward)).ok).toBe(true);
       const upgrade = await post("/api/reward", { ...reward, reward: 1, upgradeFromBounce: true }); expect(upgrade.ok).toBe(true);
       const state = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}`)).json();
       expect(state.policy.contextPosteriors[encodeContextKey(context)][arm.id]).toMatchObject({ alpha: 2, beta: 1 });
       const unsafe = { ...arm, sectionOrder: arm.sectionOrder.filter(id => id !== ast.primaryCtaId) };
-      const rejected = await post("/api/arms/admit", { siteId: ast.siteId, arm: unsafe, ast, environment }); expect(rejected.status).toBe(422);
-      const oldVersion = state.policy.version; const reset = await post("/api/reset", { siteId: ast.siteId }); expect(reset.ok).toBe(true); expect((await reset.json()).policy.version).toBe(oldVersion + 1);
+      const rejected = await post("/api/arms/admit", { siteId: ast.siteId, arm: unsafe, ast, environment }, { authorization: "Bearer test-admin-secret" }); expect(rejected.status).toBe(422);
+      const oldVersion = state.policy.version; const reset = await post("/api/reset", { siteId: ast.siteId }, { "x-dyno-admin-token": "test-admin-secret" }); expect(reset.ok).toBe(true); expect((await reset.json()).policy.version).toBe(oldVersion + 1);
+      await (server as typeof server & { flush: () => Promise<void> }).flush();
     } finally { server.close(); }
   });
-  it("expires old sessions and bounds retained sessions per site", () => {
+  it("expires old sessions and bounds retained sessions per site", async () => {
     const path = dataFile(); let now = 10_000;
     const store = new PolicyStore(path, { now: () => now, sessionTtlMs: 100, maxSessionsPerSite: 2 });
     for (const sessionId of ["first", "second"]) store.recordSessionReward({ siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId });
     now += 1;
     store.recordSessionReward({ siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: "third" });
+    await store.flush();
     let persisted = JSON.parse(readFileSync(path, "utf8")) as { sessionRewards: Record<string, Record<string, unknown>> };
     expect(Object.keys(persisted.sessionRewards[ast.siteId])).toEqual(["second", "third"]);
     now += 100;
     store.recordSessionReward({ siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: "fresh" });
+    await store.flush();
     persisted = JSON.parse(readFileSync(path, "utf8")) as { sessionRewards: Record<string, Record<string, unknown>> };
     expect(Object.keys(persisted.sessionRewards[ast.siteId])).toEqual(["fresh"]);
+  });
+  it("does not initialize unknown sites and ignores caller ASTs for canonical admission", async () => {
+    const path = dataFile(); const store = new PolicyStore(path);
+    expect(store.getPolicy("__proto__")).toBeUndefined(); expect(store.getPolicy("unknown-site")).toBeUndefined();
+    expect(store.admitArm({ siteId: ast.siteId, arm: { ...arm, id: "canonical-check" }, ast: { ...ast, primaryCtaId: "missing" }, environment }).accepted).toBe(true);
+    expect(store.recordSessionReward({ siteId: ast.siteId, context, armId: "never-admitted", reward: 1, sessionId: "some-session" }).accepted).toBe(false);
+    await store.flush(); expect(existsSync(path)).toBe(true);
+    const unknownPath = dataFile(); const unknownStore = new PolicyStore(unknownPath); expect(unknownStore.getPolicy("unknown-site")).toBeUndefined(); await unknownStore.flush(); expect(existsSync(unknownPath)).toBe(false);
+  });
+  it("enforces origin allowlists and policy request rate limits", async () => {
+    const path = dataFile(); const server = createPolicyServer({ dataPath: path, allowedOrigins: ["https://allowed.example"], rateLimit: 1, rateWindowMs: 60_000 }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
+    try {
+      expect((await fetch(`${base}/api/health`, { headers: { origin: "https://blocked.example" } })).status).toBe(403);
+      const headers = { origin: "https://allowed.example" };
+      expect((await fetch(`${base}/api/policy?siteId=${ast.siteId}`, { headers })).status).toBe(200);
+      expect((await fetch(`${base}/api/policy?siteId=${ast.siteId}`, { headers })).status).toBe(429);
+    } finally { await (server as typeof server & { flush: () => Promise<void> }).flush(); server.close(); }
+  });
+  it("rejects invalid canonical site configuration at startup", () => {
+    const sitesPath = dataFile(); writeFileSync(sitesPath, JSON.stringify({ sites: [{ ast: { ...ast, primaryCtaId: "missing" } }] }), "utf8");
+    expect(() => new PolicyStore(dataFile(), { sitesFile: sitesPath })).toThrow(/Invalid canonical AST/);
   });
 });

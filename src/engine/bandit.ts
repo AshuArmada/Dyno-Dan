@@ -10,10 +10,16 @@ export type ContextKey = string;
 export type ArmId = string;
 export interface ArmPosterior { armId: ArmId; alpha: number; beta: number; updatedAt: number }
 export interface BanditPolicyState { version: number; globalPriors: Readonly<Record<ArmId, ArmPosterior>>; contextPosteriors: Readonly<Record<ContextKey, Readonly<Record<ArmId, ArmPosterior>>>>; decayFactor: number }
+export interface PersistedSiteState { version: number; siteId: string; arms: MutationVariantArm[]; policy: BanditPolicyState; evolvedCount: number; updatedAt: number }
 export interface BanditDependencies { random: () => number; now: () => number }
 export interface RewardEvent { context: BanditContext; armId: ArmId; reward: number; timestamp?: number; upgradeFromBounce?: boolean }
 export interface VariantSelection { armId: ArmId; contextKey: ContextKey; usedGlobalPrior: boolean }
 const DECAY_UNIT_MS = 60 * 60 * 1000;
+export function decayPosterior(posterior: ArmPosterior | undefined, timestamp: number, decayFactor: number): ArmPosterior | undefined {
+  if (!posterior) return undefined;
+  const factor = Math.pow(Math.min(1, Math.max(0, decayFactor)), Math.max(0, timestamp - posterior.updatedAt) / DECAY_UNIT_MS);
+  return { ...posterior, alpha: 1 + (posterior.alpha - 1) * factor, beta: 1 + (posterior.beta - 1) * factor, updatedAt: timestamp };
+}
 
 export const encodeContextKey = (context: BanditContext): ContextKey => [context.region, context.device, context.timeBucket, context.visitorType, context.network, context.reducedMotionPref ? "reduced" : "motion"].join("|");
 export function createInitialPolicyState(armIds: readonly string[] = [], now = 0, decayFactor = 0.999): BanditPolicyState {
@@ -41,12 +47,15 @@ export function sampleBeta(alpha: number, beta: number, dependencies: BanditDepe
 export function selectVariantForContext(context: BanditContext, eligibleArms: readonly MutationVariantArm[], state: BanditPolicyState, dependencies: BanditDependencies): VariantSelection {
   const contextKey = encodeContextKey(context); const local = state.contextPosteriors[contextKey] ?? {}; let best: MutationVariantArm | undefined; let bestScore = -1; let bestUsedGlobal = false;
   for (const arm of eligibleArms) {
-    const localPosterior = local[arm.id];
-    const globalPosterior = state.globalPriors[arm.id];
+    const timestamp = dependencies.now();
+    const localPosterior = decayPosterior(local[arm.id], timestamp, state.decayFactor);
+    const globalPosterior = decayPosterior(state.globalPriors[arm.id], timestamp, state.decayFactor);
     const localPulls = localPosterior ? localPosterior.alpha + localPosterior.beta - 2 : 0;
     const sparseWeight = Math.max(0, (5 - localPulls) / 5);
+    const otherAlpha = Math.max(0, (globalPosterior?.alpha ?? 1) - (localPosterior?.alpha ?? 1));
+    const otherBeta = Math.max(0, (globalPosterior?.beta ?? 1) - (localPosterior?.beta ?? 1));
     const posterior = localPosterior && sparseWeight > 0 && globalPosterior
-      ? { ...localPosterior, alpha: localPosterior.alpha + (globalPosterior.alpha - 1) * sparseWeight, beta: localPosterior.beta + (globalPosterior.beta - 1) * sparseWeight }
+      ? { ...localPosterior, alpha: localPosterior.alpha + otherAlpha * sparseWeight, beta: localPosterior.beta + otherBeta * sparseWeight }
       : localPosterior ?? globalPosterior ?? { armId: arm.id, alpha: 1, beta: 1, updatedAt: dependencies.now() };
     const score = sampleBeta(posterior.alpha, posterior.beta, dependencies);
     if (!best || score > bestScore) { best = arm; bestScore = score; bestUsedGlobal = !localPosterior || (localPulls < 5 && Boolean(globalPosterior)); }
@@ -59,13 +68,11 @@ export function recordReward(event: RewardEvent, state: BanditPolicyState, depen
   if (!Number.isFinite(event.reward) || event.reward < 0 || event.reward > 1) throw new RangeError("Reward must be between 0 and 1.");
   const timestamp = event.timestamp ?? dependencies.now(); const key = encodeContextKey(event.context); const context = { ...(state.contextPosteriors[key] ?? {}) };
   const update = (previous: ArmPosterior | undefined): ArmPosterior => {
-    const base = previous ?? { armId: event.armId, alpha: 1, beta: 1, updatedAt: timestamp };
-    const elapsedMs = Math.max(0, timestamp - base.updatedAt); const factor = Math.pow(state.decayFactor, elapsedMs / DECAY_UNIT_MS);
-    const alpha = 1 + (base.alpha - 1) * factor;
-    const beta = 1 + (base.beta - 1) * factor;
+    const base = decayPosterior(previous ?? { armId: event.armId, alpha: 1, beta: 1, updatedAt: timestamp }, timestamp, state.decayFactor)!;
+    const factor = Math.pow(state.decayFactor, Math.max(0, timestamp - (previous?.updatedAt ?? timestamp)) / DECAY_UNIT_MS);
     const reverseTentativeMiss = Boolean(event.upgradeFromBounce && event.reward === 1);
-    return { armId: event.armId, alpha: Math.max(1e-6, alpha + event.reward), beta: Math.max(1e-6, (reverseTentativeMiss ? Math.max(1, beta - factor) : beta) + (1 - event.reward)), updatedAt: timestamp };
+    return { armId: event.armId, alpha: Math.max(1e-6, base.alpha + event.reward), beta: Math.max(1e-6, (reverseTentativeMiss ? Math.max(1, base.beta - factor) : base.beta) + (1 - event.reward)), updatedAt: timestamp };
   };
-  context[event.armId] = update(context[event.armId] ?? state.globalPriors[event.armId]);
+  context[event.armId] = update(context[event.armId]);
   return { ...state, globalPriors: { ...state.globalPriors, [event.armId]: update(state.globalPriors[event.armId]) }, contextPosteriors: { ...state.contextPosteriors, [key]: context } };
 }

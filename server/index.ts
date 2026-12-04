@@ -1,32 +1,73 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
-import { extname, join, resolve, sep } from "node:path";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createServer, type IncomingMessage } from "node:http";
 import { PolicyStore, type RecordSessionRewardInput } from "./policyStore";
 
-export interface PolicyServerOptions { dataPath?: string; port?: number }
-const json = (response: ServerResponse, status: number, value: unknown): void => { response.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type" }); response.end(JSON.stringify(value)); };
-async function body(request: IncomingMessage): Promise<unknown> { let raw = ""; for await (const chunk of request) { raw += String(chunk); if (raw.length > 1_000_000) throw new Error("Request too large"); } return JSON.parse(raw || "{}"); }
+export interface PolicyServerOptions { dataPath?: string; sitesFile?: string; port?: number; adminSecret?: string; allowedOrigins?: string[]; trustProxy?: boolean; trustedHops?: number; rateLimit?: number; rateWindowMs?: number }
+interface SessionClaims { siteId: string; sessionId: string; exp: number }
+const staticTypes: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png" };
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 const validContext = (value: unknown): value is RecordSessionRewardInput["context"] => isRecord(value) && ["RU", "IN", "US", "DE", "JP"].includes(String(value.region)) && ["desktop", "mobile"].includes(String(value.device)) && ["day", "night"].includes(String(value.timeBucket)) && ["new", "returning"].includes(String(value.visitorType)) && ["fast", "slow"].includes(String(value.network)) && typeof value.reducedMotionPref === "boolean";
-const staticTypes: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png" };
+function readBody(request: IncomingMessage): Promise<unknown> { return new Promise((resolveBody, reject) => { const chunks: Uint8Array[] = []; let bytes = 0; const consume = async () => { try { for await (const chunk of request) { const data = typeof chunk === "string" ? Buffer.from(chunk) : chunk as Uint8Array; bytes += data.byteLength; if (bytes > 1_000_000) throw new Error("Request too large"); chunks.push(data); } resolveBody(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}")); } catch (error) { reject(error); } }; void consume(); }); }
+function secureEqual(left: string, right: string): boolean { const a = Buffer.from(left); const b = Buffer.from(right); const size = Math.max(a.byteLength, b.byteLength, 1); const aa = new Uint8Array(size); const bb = new Uint8Array(size); aa.set(a); bb.set(b); return a.byteLength === b.byteLength && timingSafeEqual(aa, bb); }
+function sessionSecret(dataPath: string): string { const file = `${dataPath}.secret`; try { const value = readFileSync(file, "utf8").trim(); if (value) return value; } catch { /* generate and persist a private signing key */ } const value = randomBytes(32).toString("base64url"); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, value, { mode: 0o600 }); return value; }
+function sign(secret: string, value: string): string { return createHmac("sha256", secret).update(value).digest("base64url"); }
+function issueToken(secret: string, siteId: string, now = Date.now()): { sessionId: string; sessionToken: string } { const claims: SessionClaims = { siteId, sessionId: randomBytes(18).toString("base64url"), exp: now + 24 * 60 * 60 * 1000 }; const payload = Buffer.from(JSON.stringify(claims)).toString("base64url"); return { sessionId: claims.sessionId, sessionToken: `${payload}.${sign(secret, payload)}` }; }
+function verifyToken(secret: string, token: unknown, siteId: string, sessionId: string): boolean { if (typeof token !== "string") return false; const [payload, signature, extra] = token.split("."); if (!payload || !signature || extra) return false; if (!secureEqual(sign(secret, payload), signature)) return false; try { const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as SessionClaims; return claims.siteId === siteId && claims.sessionId === sessionId && Number.isFinite(claims.exp) && claims.exp > Date.now(); } catch { return false; } }
+function forwardedClient(request: IncomingMessage, trustProxy: boolean, trustedHops: number): string { const remote = request.socket.remoteAddress ?? "unknown"; if (!trustProxy || trustedHops < 1) return remote; const raw = request.headers["x-forwarded-for"]; const chain = (Array.isArray(raw) ? raw.join(",") : raw ?? "").split(",").map(value => value.trim()).filter(Boolean); if (!chain.length) return remote; return chain[Math.max(0, chain.length - trustedHops - 1)] ?? remote; }
 
 export function createPolicyServer(options: PolicyServerOptions = {}) {
-  const store = new PolicyStore(options.dataPath ?? "server/data/policies.json");
+  const dataPath = options.dataPath ?? "server/data/policies.json";
+  const store = new PolicyStore(dataPath, { sitesFile: options.sitesFile ?? process.env.DYNO_SITES_FILE });
+  const secret = process.env.DYNO_SESSION_SECRET || sessionSecret(dataPath);
+  const adminSecret = options.adminSecret ?? process.env.DYNO_ADMIN_SECRET;
+  const origins = new Set((options.allowedOrigins ?? process.env.DYNO_ALLOWED_ORIGINS?.split(",") ?? []).map(value => value.trim()).filter(Boolean));
+  const trustProxy = options.trustProxy ?? process.env.DYNO_TRUST_PROXY === "1";
+  const trustedHops = Math.max(0, Math.floor(options.trustedHops ?? Number(process.env.DYNO_TRUSTED_HOPS ?? 1)));
+  const rateLimit = Math.max(1, options.rateLimit ?? 120); const rateWindowMs = Math.max(1000, options.rateWindowMs ?? 60_000);
+  const buckets = new Map<string, number[]>();
   const server = createServer(async (request, response) => {
-    const url = new URL(request.url ?? "/", "http://localhost");
-    if (request.method === "OPTIONS") { response.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type" }); response.end(); return; }
+    const url = new URL(request.url ?? "/", "http://localhost"); const originHeader = request.headers.origin; const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader;
+    if (origin && (origin === "*" || !origins.has(origin))) { response.writeHead(403); response.end(); return; }
+    const cors: Record<string, string> = origin ? { "access-control-allow-origin": origin, vary: "Origin", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization,x-dyno-admin-token,x-dyno-session-token" } : {};
+    const json = (status: number, value: unknown) => { response.writeHead(status, { ...cors, "content-type": "application/json; charset=utf-8" }); response.end(JSON.stringify(value)); };
+    if (request.method === "OPTIONS") { response.writeHead(204, cors); response.end(); return; }
+    const now = Date.now(); const rateKey = forwardedClient(request, trustProxy, trustedHops); const isLimitedRoute = request.method === "GET" && url.pathname === "/api/policy" || request.method === "POST";
+    if (isLimitedRoute) { const recent = (buckets.get(rateKey) ?? []).filter(time => time > now - rateWindowMs); if (recent.length >= rateLimit) return json(429, { error: "rate limit exceeded" }); recent.push(now); buckets.set(rateKey, recent); }
     try {
-      if (request.method === "GET" && url.pathname === "/api/health") return json(response, 200, { ok: true });
-      if (request.method === "GET" && url.pathname === "/api/policy") { const siteId = url.searchParams.get("siteId"); if (!siteId) return json(response, 400, { error: "siteId is required" }); const state = store.getPolicy(siteId); return state ? json(response, 200, state) : json(response, 404, { error: "policy not found" }); }
-      if (request.method === "POST" && url.pathname === "/api/reward") { const value = await body(request); if (!isRecord(value) || typeof value.siteId !== "string" || typeof value.armId !== "string" || typeof value.sessionId !== "string" || !validContext(value.context) || (value.reward !== 0 && value.reward !== 1)) return json(response, 400, { error: "invalid reward" }); const result = store.recordSessionReward(value as unknown as RecordSessionRewardInput); return json(response, result.accepted ? 200 : 400, result); }
-      if (request.method === "POST" && url.pathname === "/api/arms/admit") { const value = await body(request); if (!isRecord(value) || typeof value.siteId !== "string" || !isRecord(value.arm) || !isRecord(value.ast) || !isRecord(value.environment)) return json(response, 400, { error: "invalid arm admission" }); const result = store.admitArm(value as unknown as Parameters<PolicyStore["admitArm"]>[0]); return json(response, result.accepted ? 200 : 422, result); }
-      if (request.method === "POST" && url.pathname === "/api/reset") { const value = await body(request); if (!isRecord(value) || typeof value.siteId !== "string") return json(response, 400, { error: "siteId is required" }); const state = store.resetSite(value.siteId); return state ? json(response, 200, state) : json(response, 404, { error: "policy not found" }); }
-      const dist = resolve("dist"); if (existsSync(join(dist, "index.html")) && request.method === "GET") { const relative = decodeURIComponent(url.pathname).replace(/^\/+/, ""); const candidate = resolve(dist, relative || "index.html"); if ((candidate === dist || candidate.startsWith(`${dist}${sep}`)) && existsSync(candidate)) { response.writeHead(200, { "content-type": staticTypes[extname(candidate)] ?? "application/octet-stream", "access-control-allow-origin": "*" }); response.end(readFileSync(candidate)); return; } response.writeHead(200, { "content-type": "text/html; charset=utf-8" }); response.end(readFileSync(join(dist, "index.html"))); return; }
-      json(response, 404, { error: "not found" });
-    } catch { json(response, 400, { error: "invalid JSON request" }); }
+      if (request.method === "GET" && url.pathname === "/api/health") return json(200, { ok: true });
+      if (request.method === "GET" && url.pathname === "/api/policy") {
+        const siteId = url.searchParams.get("siteId"); if (!siteId) return json(400, { error: "siteId is required" }); const state = store.getPolicy(siteId); if (!state) return json(404, { error: "policy not found" });
+        return json(200, { ...state, ...issueToken(secret, siteId, now) });
+      }
+      if (request.method === "POST" && url.pathname === "/api/reward") {
+        const value = await readBody(request); if (!isRecord(value) || typeof value.siteId !== "string" || typeof value.armId !== "string" || typeof value.sessionId !== "string" || !validContext(value.context) || (value.reward !== 0 && value.reward !== 1)) return json(400, { error: "invalid reward" });
+        const token = request.headers["x-dyno-session-token"] ?? value.sessionToken; if (!verifyToken(secret, token, value.siteId, value.sessionId)) return json(401, { error: "invalid session token" });
+        const result = store.recordSessionReward(value as unknown as RecordSessionRewardInput); return json(result.accepted ? 200 : 400, result);
+      }
+      if (request.method === "POST" && (url.pathname === "/api/reset" || url.pathname === "/api/arms/admit")) {
+        const header = request.headers["x-dyno-admin-token"]; const authorization = request.headers.authorization; const bearer = typeof authorization === "string" && /^Bearer\s+/i.test(authorization) ? authorization.replace(/^Bearer\s+/i, "") : ""; const supplied = (Array.isArray(header) ? header[0] : header) ?? bearer;
+        if (!adminSecret || !secureEqual(supplied, adminSecret)) return json(401, { error: "unauthorized" });
+        const value = await readBody(request);
+        if (url.pathname === "/api/reset") { if (!isRecord(value) || typeof value.siteId !== "string") return json(400, { error: "siteId is required" }); const state = store.resetSite(value.siteId); return state ? json(200, state) : json(404, { error: "policy not found" }); }
+        if (!isRecord(value) || typeof value.siteId !== "string" || !isRecord(value.arm) || !isRecord(value.environment)) return json(400, { error: "invalid arm admission" });
+        const result = store.admitArm(value as unknown as Parameters<PolicyStore["admitArm"]>[0]); return json(result.accepted ? 200 : 422, result);
+      }
+      const dist = resolve("dist"); const indexFile = join(dist, "index.html");
+      if (request.method === "GET" && existsSync(indexFile) && statSync(indexFile).isFile()) {
+        let relative: string; try { relative = decodeURIComponent(url.pathname).replace(/^\/+/, ""); } catch { return json(400, { error: "invalid path" }); }
+        const candidate = resolve(dist, relative || "index.html");
+        if ((candidate === dist || candidate.startsWith(`${dist}${sep}`)) && existsSync(candidate) && statSync(candidate).isFile()) { response.writeHead(200, { ...cors, "content-type": staticTypes[extname(candidate)] ?? "application/octet-stream" }); response.end(readFileSync(candidate)); return; }
+        response.writeHead(200, { ...cors, "content-type": "text/html; charset=utf-8" }); response.end(readFileSync(indexFile)); return;
+      }
+      return json(404, { error: "not found" });
+    } catch { return json(400, { error: "invalid JSON request" }); }
   });
-  Object.assign(server, { policyStore: store });
+  const drain = () => { void store.flush().finally(() => store.flushSync()); server.close(); };
+  process.on("SIGTERM", drain); process.on("SIGINT", drain); process.on("beforeExit", () => store.flushSync());
+  Object.assign(server, { policyStore: store, flush: () => store.flush() });
   return server;
 }
 

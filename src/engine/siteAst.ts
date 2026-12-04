@@ -7,7 +7,7 @@ export interface SiteSection {
 }
 export interface TargetSiteAST {
   siteId: string; title: string; sections: SiteSection[]; primaryCtaId: string;
-  source: "builtin" | "custom-html"; version: number;
+  source: "builtin" | "custom-html"; version: number; metadata?: Readonly<Record<string, unknown>>;
 }
 
 const section = (id: string, kind: SectionKind, heading: string, text: string, order: number, links: SafeLink[] = [], extra: Partial<SiteSection> = {}): SiteSection => ({ id, kind, heading, text, order, links, locked: false, ...extra });
@@ -37,10 +37,42 @@ export const BUILTIN_TARGETS: Readonly<Record<"cloud-saas" | "online-store" | "m
 
 export function isSafeHref(href: string): boolean {
   const value = href.trim();
-  return value.startsWith("#") || (value.startsWith("/") && !value.startsWith("//")) || /^https:\/\//i.test(value);
+  if (!value || /[\u0000-\u001f\u007f\\]/.test(value) || /%(?:5c|0[0-9a-f]|1[0-9a-f]|7f)/i.test(value) || value.startsWith("//")) return false;
+  try {
+    const parsed = new URL(value, "https://safe-base.invalid");
+    if (value.startsWith("#")) return parsed.origin === "https://safe-base.invalid" && parsed.pathname === "/";
+    if (value.startsWith("/") && !value.startsWith("//")) return parsed.origin === "https://safe-base.invalid";
+    return /^https:\/\//i.test(value) && parsed.protocol === "https:" && Boolean(parsed.hostname);
+  } catch { return false; }
 }
 const decodeEntities = (value: string) => value.replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'");
 const plainText = (value: string) => decodeEntities(value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
+
+type HtmlBlock = { tag: string; attrs: string; body: string; start: number };
+const BLOCK_TAGS = new Set(["section", "main", "header", "footer", "article", "div", "form", "canvas", "video"]);
+function extractBalancedBlocks(html: string): HtmlBlock[] {
+  const blocks: HtmlBlock[] = []; const token = /<!--[\s\S]*?-->|<\/?([a-z][\w:-]*)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+  const voidTags = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+  const stack: { tag: string; attrs: string; start: number; bodyStart: number }[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = token.exec(html))) {
+    if (!match[1]) continue;
+    const raw = match[0]; const tag = match[1].toLowerCase(); const closing = /^<\//.test(raw); const selfClosing = /\/\s*>$/.test(raw) || voidTags.has(tag);
+    if (closing) {
+      let index = stack.length - 1; while (index >= 0 && stack[index].tag !== tag) index--;
+      if (index < 0) continue;
+      const opened = stack[index];
+      if (BLOCK_TAGS.has(tag)) blocks.push({ tag, attrs: opened.attrs, body: html.slice(opened.bodyStart, match.index), start: opened.start });
+      stack.splice(index);
+    } else if (!selfClosing) {
+      const attrs = raw.slice(1 + match[1].length, -1);
+      stack.push({ tag, attrs, start: match.index, bodyStart: token.lastIndex });
+    } else if (BLOCK_TAGS.has(tag)) {
+      blocks.push({ tag, attrs: raw.slice(1 + match[1].length, raw.length - (raw.endsWith("/>") ? 2 : 1)), body: "", start: match.index });
+    }
+  }
+  return blocks.sort((a, b) => a.start - b.start);
+}
 
 /** Token-based ingestion that emits only typed text and validated link data. */
 export function parseCustomHtmlToAST(html: string, options: { siteId?: string; title?: string } = {}): { ast: TargetSiteAST; warnings: string[]; errors: string[] } {
@@ -49,10 +81,9 @@ export function parseCustomHtmlToAST(html: string, options: { siteId?: string; t
   const stripped = source.replace(/<(script|style|iframe|object|embed|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ").replace(/<(script|style|iframe|object|embed|noscript)\b[^>]*\/?>/gi, " ");
   if (source.length >= 1_000_000) warnings.push("Input was truncated at 1 MB.");
   if (/<(script|style|iframe|object|embed)\b/i.test(source)) warnings.push("Executable or embedded content was removed.");
-  const blockRe = /<(section|main|header|footer|article|div|form|canvas|video)\b([^>]*)>([\s\S]*?)<\/\1\s*>|<(canvas|video|form)\b([^>]*)\/?\s*>/gi;
-  let match: RegExpExecArray | null; let autoOrder = 0;
-  while ((match = blockRe.exec(stripped))) {
-    const tag = (match[1] ?? match[4]).toLowerCase(); const attrs = match[2] ?? match[5] ?? ""; const body = match[3] ?? "";
+  let autoOrder = 0;
+  for (const block of extractBalancedBlocks(stripped)) {
+    const { tag, attrs, body } = block;
     const attr = (name: string) => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(attrs)?.slice(1).find(Boolean) ?? "";
     const id = attr("id"); const marker = `${attr("class")} ${attr("aria-label")} ${attr("data-section")} ${id}`.toLowerCase();
     const locked = /\bdata-dyno-lock\b/i.test(attrs) || /^(form|canvas|video)$/.test(tag);
@@ -70,7 +101,8 @@ export function parseCustomHtmlToAST(html: string, options: { siteId?: string; t
     const links: SafeLink[] = []; const linkRe = /<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi; let link: RegExpExecArray | null;
     while ((link = linkRe.exec(body))) {
       const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(link[1])?.slice(1).find(Boolean) ?? "";
-      if (isSafeHref(decodeEntities(href))) links.push({ href: decodeEntities(href), label: plainText(link[2]) || "Learn more" });
+      const decodedHref = decodeEntities(href).trim();
+      if (isSafeHref(decodedHref)) links.push({ href: decodedHref, label: plainText(link[2]) || "Learn more" });
       else if (href) warnings.push(`Unsafe link removed from ${id || `section-${autoOrder + 1}`}.`);
     }
     if (/\bon\w+\s*=|\bstyle\s*=/i.test(attrs + body)) warnings.push("Event handlers and inline styles were discarded.");

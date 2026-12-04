@@ -29,7 +29,7 @@ export function applyVariantToDOM(root: HTMLElement, arm: MutationVariantArm, as
   }
   const order = new Map(arm.sectionOrder.map((id, index) => [id, index]));
   for (const section of ast.sections) {
-    if (section.locked) continue;
+    if (section.locked || section.kind === "locked-scene") continue;
     const selectorId = section.id.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     const nodes = root.querySelectorAll<HTMLElement>(`[data-dyno-section="${selectorId}"]`);
     for (const node of nodes) { setAttribute(state, node, "data-dyno-motion", verified.effectiveMotionTier ?? arm.motionTier); setAttribute(state, node, "data-dyno-cta-placement", arm.ctaPlacement); if (order.has(section.id)) { recordStyle(state, node, "order"); node.style.order = String(order.get(section.id)); } }
