@@ -46,7 +46,26 @@ describe("shared policy backend", () => {
       const unsafe = { ...arm, sectionOrder: arm.sectionOrder.filter(id => id !== ast.primaryCtaId) };
       const rejected = await post("/api/arms/admit", { siteId: ast.siteId, arm: unsafe, ast, environment }, { authorization: "Bearer test-admin-secret" }); expect(rejected.status).toBe(422);
       const oldVersion = state.policy.version; const reset = await post("/api/reset", { siteId: ast.siteId }, { "x-dyno-admin-token": "test-admin-secret" }); expect(reset.ok).toBe(true); expect((await reset.json()).policy.version).toBe(oldVersion + 1);
+      expect((await post("/api/reward", reward)).status).toBe(401);
       await (server as typeof server & { flush: () => Promise<void> }).flush();
+    } finally { server.close(); }
+  });
+  it("keeps session signing stable across restarts with env and option secrets", async () => {
+    const path = dataFile(); const previous = process.env.DYNO_TOKEN_SECRET; process.env.DYNO_TOKEN_SECRET = "env-token-secret";
+    const start = async (options: Parameters<typeof createPolicyServer>[0] = {}) => { const server = createPolicyServer({ dataPath: path, ...options }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); }); const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); return { server, base: `http://127.0.0.1:${address.port}` }; };
+    try {
+      const first = await start(); const policy = await (await fetch(`${first.base}/api/policy?siteId=${ast.siteId}`)).json() as { sessionId: string; sessionToken: string }; first.server.close();
+      const second = await start(); const reward = await fetch(`${second.base}/api/reward`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: policy.sessionId, sessionToken: policy.sessionToken }) }); expect(reward.status).toBe(200); second.server.close();
+      const third = await start({ tokenSecret: "option-token-secret" }); const optionPolicy = await (await fetch(`${third.base}/api/policy?siteId=${ast.siteId}`)).json() as { sessionId: string; sessionToken: string }; third.server.close();
+      const fourth = await start({ tokenSecret: "option-token-secret" }); const optionReward = await fetch(`${fourth.base}/api/reward`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: optionPolicy.sessionId, sessionToken: optionPolicy.sessionToken }) }); expect(optionReward.status).toBe(200); fourth.server.close();
+    } finally { if (previous === undefined) delete process.env.DYNO_TOKEN_SECRET; else process.env.DYNO_TOKEN_SECRET = previous; }
+  });
+  it("pins trusted-hop rate limiting to the rightmost valid proxy hop", async () => {
+    const path = dataFile(); const server = createPolicyServer({ dataPath: path, trustProxy: true, trustedHops: 1, rateLimit: 1, rateWindowMs: 60_000 }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
+    try {
+      const first = await fetch(`${base}/api/policy?siteId=${ast.siteId}`, { headers: { "x-forwarded-for": "10.0.1.1, 198.51.100.10" } }); expect(first.status).toBe(200);
+      const second = await fetch(`${base}/api/policy?siteId=${ast.siteId}`, { headers: { "x-forwarded-for": "10.0.2.1, 198.51.100.10" } }); expect(second.status).toBe(429);
     } finally { server.close(); }
   });
   it("expires old sessions and bounds retained sessions per site", async () => {

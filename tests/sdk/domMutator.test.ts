@@ -50,6 +50,8 @@ describe("portable DOM SDK", () => {
     writeStickySelection({ armId: "a", policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion", rewardState: "bounced" }); expect(readStickySelection()?.armId).toBe("a"); expect(readStickySelection()?.rewardState).toBe("bounced"); expect(readStickySelection()?.sessionId).toBeTruthy();
     const json = exportPolicyJSON(createInitialPolicyState(["a"], 0), [arm], ast.siteId); expect(json).not.toContain("apiKey"); expect(JSON.parse(json).linksAreSafe).toBe(true);
     expect(generateEmbedSnippet({ sdkUrl: 'https://cdn/x"><bad', policyUrl: "https://cdn/p", targetSiteId: ast.siteId })).not.toContain("<bad");
+    expect(generateEmbedSnippet({ targetSiteId: ast.siteId, baseUrl: "https://workbench.example/" })).toContain('src="https://workbench.example/dyno-sdk.global.js"');
+    expect(generateEmbedSnippet({ targetSiteId: ast.siteId, baseUrl: "https://workbench.example/" })).toContain(`data-dyno-policy="https://workbench.example/api/policy?siteId=${encodeURIComponent(ast.siteId)}"`);
   });
   it("persists validated per-site state and never stores credentials", () => {
     localStorage.clear();
