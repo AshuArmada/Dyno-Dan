@@ -44,12 +44,17 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 | **v2-8. Origin, SDK Diagnostics & Control Page** | Geo-IP/Intl origin detection, SDK `getDiagnostics`/`onEvent`, Control Page | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a23ce0-db2a-7e13-a7f7-8b44b05ed393` / `01a23cea-0740-79f0-a918-055c7e18f105` | `9812294` | [v2-stage-08-control-origin.md](evidence/stages/v2-stage-08-control-origin.md) |
 | **v2-9. Genetic Evolution & Persistence** | Algorithmic `evolveVariantGeneration`, pool pruning & per-site `localStorage` persistence | `gpt-6-luna` → `gpt-5.6-luna` | `high` → `low` | `workspace-write` | `01a23d0b-9cd2-7c02-9378-a92cf4404091` / `01a23d14-b3dc-7f40-859a-c759b455d881` | `8fd41ce` | [v2-stage-09-evolution.md](evidence/stages/v2-stage-09-evolution.md) |
 | **v2-10. Hardening & Audit** | Opt-in Geo-IP, `localStorage` returning, `pagehide` bounce, reward dedupe, sandbox isolation, `0.999`/hr decay + `codex exec review` | `gpt-6-luna` | `high` | `workspace-write` + `review` | `01a2400f-51e6-7642-aa8a-651c9439c492` / `01a2401a-b0d9-7f13-a682-5b1791b3fb06` | `37cc713` | [v2-stage-10-hardening.md](evidence/stages/v2-stage-10-hardening.md) |
-| **v2-11. Shared Backend & Fixes** | Shared Node policy server (`server/`), bounce→click upgrade, `>=30` pull pruning, sparse blending + `codex exec review` fix | `gpt-6-luna` → `gpt-5.6-luna` | `high` → `medium` | `workspace-write` + `review` | `01a24030-4b74-70f0-b186-c26a139d24a9` / `01a2404c-5d21-75e0-bb06-2ec293bb0109` / `01a2404e-30ec-7183-a6bd-c14985e55151` | *(Stage 11)* | [v2-stage-11-backend.md](evidence/stages/v2-stage-11-backend.md) |
+| **v2-11. Shared Backend & Fixes** | Shared Node policy server (`server/`), bounce→click upgrade, `>=30` pull pruning, sparse blending + `codex exec review` fix | `gpt-6-luna` → `gpt-5.6-luna` | `high` → `medium` | `workspace-write` + `review` | `01a24030-4b74-70f0-b186-c26a139d24a9` / `01a2404c-5d21-75e0-bb06-2ec293bb0109` / `01a2404e-30ec-7183-a6bd-c14985e55151` | `e204d7e` (`+ fef7557`) | [v2-stage-11-backend.md](evidence/stages/v2-stage-11-backend.md) |
+| **v2-12a. Engine & Server Hardening** | Hardened engine, adapters, SDK persistence, Node server, and engine/adapter/server tests | `gpt-6-luna` | `high` | `workspace-write` | `01a242fd-7a83-7e71-846d-ba3bf14668a6` | `bfbed0b` | [v2-stage-12a-engine-server.md](evidence/stages/v2-stage-12a-engine-server.md) |
+| **v2-12b. SDK, UI & Deployment** | SDK telemetry/dedupe, localized regional presets, Dockerfile, and Pages SDK deployment workflow | `gpt-5.6-luna` / `gpt-6-luna` | `medium` / `high` | `workspace-write` | `01a24319-c6aa-7e50-823f-14e124aefe74` / `01a24328-5fc1-7ab2-91d9-00ab2737b066` / `01a2432e-231f-7d73-a601-874f7ed04719` | `8a5bf56` | [v2-stage-12b-sdk-ui-deploy.md](evidence/stages/v2-stage-12b-sdk-ui-deploy.md) |
+| **v2-13a. Independent Review** | Review of the post-Stage 12 implementation | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a24333-e882-7802-9220-8d89b4649d69` | — | [v2-stage-13-review-fixes.md](evidence/stages/v2-stage-13-review-fixes.md) |
+| **v2-13b. Review Fixes** | Fixes for exporter deployment URLs and server token-secret handling, plus regression tests | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a24336-00bf-7630-94f7-0e748267494d` | `98314c5` | [v2-stage-13-review-fixes.md](evidence/stages/v2-stage-13-review-fixes.md) |
 
 ### Why This Model & Reasoning-Effort Discipline Matters
 - **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
 - **`gpt-5.6-luna` (`medium`):** Used for interface-bound SDK/UI implementation (`v2-3`, `v2-4`), initial test generation (`v2-5`), and targeted review-finding fixes (`v2-6b`).
 - **`gpt-5.6-luna` (`low`):** Used strictly for bounded, deterministic tasks: test-selector alignment (`v2-5`) and documentation updates (`v2-7`).
+- **Stage 14 docs sync (`gpt-5.6-luna`, `low`, Thread `01a2433c-5063-7142-a181-e4df3c0ca6ef`):** Synchronized the Codex Evidence Pack with the verified Stage 12 and Stage 13 records.
 
 ---
 
@@ -62,11 +67,14 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
   2. **[P1] `src/ui/App.tsx`:** Candidate arms were not filtered/normalized through `VerificationGate` prior to bandit selection/rendering.
   3. **[P2] `src/sdk/domMutator.ts`:** CSS `order` had no effect on ordinary block-layout host pages without applying and restoring `flex` column layout.
   4. **[P2] `src/engine/mutator.ts` & `diff.ts`:** Compiled AST omitted `collapsed` state, hiding collapsed sections from structural diffs.
+- **Independent Review Impact (`v2-13a` → `v2-13b`):** `codex exec review` ([report](evidence/logs/v2-stage-13-review-report.md)) caught 2 `[P2]` defects: configurable absolute deployment URLs in `src/sdk/exporter.ts`, and the ignored documented `DYNO_TOKEN_SECRET` environment variable in `server/index.ts`.
 
 ---
 
 ## 4. Verified Engineering Results (After Final Edits)
 
 - **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` → **exit `0`** (covering `src/` and `tests/`).
-- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **10 test files passed (10), 49 tests passed (49)** (`contrast.test.ts`: 2, `verification.test.ts`: 4, `siteAst.test.ts`: 3, `evolution.test.ts`: 6, `bandit.test.ts`: 8, `llmStrategist.test.ts`: 3, `contextSignals.test.ts`: 4, `policyStore.test.ts`: 3, `domMutator.test.ts`: 10, `workbench.test.tsx`: 6).
-- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **50 modules transformed, built in `1.01s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`) + **Shared Backend Bundle (`esbuild`)**: `dist/server.mjs` (`22.0kb`).
+- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **11 test files passed (11), 69 tests passed (69)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `verification.test.ts`: 6, `siteAst.test.ts`: 4, `evolution.test.ts`: 7, `regionalEvents.test.ts`: 2, `llmStrategist.test.ts`: 4, `bandit.test.ts`: 10, `policyStore.test.ts`: 8, `domMutator.test.ts`: 14, `workbench.test.tsx`: 7).
+- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **51 modules transformed, built in `997ms`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
+- **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`52.4kb`).
+- **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`41.9kb`).
