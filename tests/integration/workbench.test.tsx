@@ -29,7 +29,8 @@ describe("v2 live workbench", () => {
     expect(screen.getByText("Visitor request")).toBeInTheDocument();
     expect(screen.getByText("Runtime telemetry")).toBeInTheDocument();
     expect(screen.getByText("Context posteriors")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Detect My Location" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Detect Geo-IP Location (uses ipwho.is)" })).toBeInTheDocument();
+    expect(screen.getByText(/sends your browser’s IP address to ipwho\.is/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/variant-applied|Waiting for SDK activity/)).toBeInTheDocument());
   });
   it("breeds an arm, restores saved policy after remount, and reset clears site persistence", async () => {
@@ -43,7 +44,30 @@ describe("v2 live workbench", () => {
     await waitFor(() => expect(screen.getAllByText(/-evolved-/).length).toBeGreaterThanOrEqual(1));
     fireEvent.click(screen.getByRole("button", { name: "Control Page" }));
     expect(screen.getByText(/Persisted locally/)).toBeInTheDocument();
+    const beforeVersion = JSON.parse(localStorage.getItem("dyno-dan-site:cloud-saas") ?? "{}").policy.version;
+    expect(sessionStorage.getItem("dyno-dan-selection")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Reset Policy" }));
     expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBeNull();
+    const resetSelection = JSON.parse(sessionStorage.getItem("dyno-dan-selection") ?? "{}");
+    expect(resetSelection.policyVersion).toBe(beforeVersion + 1);
+    expect(resetSelection.rewarded).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Live Workbench" }));
+    await waitFor(() => expect(JSON.parse((screen.getByLabelText("Policy JSON export") as HTMLTextAreaElement).value).version).toBe(beforeVersion + 1));
+  });
+  it("deduplicates repeated CTA rewards in the sticky session", async () => {
+    const { container } = render(<App />);
+    const cta = container.querySelector<HTMLButtonElement>("[data-dyno-cta]"); expect(cta).not.toBeNull();
+    fireEvent.click(cta!);
+    const afterFirst = localStorage.getItem("dyno-dan-site:cloud-saas"); expect(afterFirst).not.toBeNull();
+    fireEvent.click(cta!);
+    expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBe(afterFirst);
+    expect(JSON.parse(sessionStorage.getItem("dyno-dan-selection") ?? "{}").rewarded).toBe(true);
+  });
+  it("keeps simulated cohort learning out of persisted live policy", () => {
+    render(<App />);
+    const before = localStorage.getItem("dyno-dan-site:cloud-saas");
+    fireEvent.click(screen.getByRole("button", { name: "Simulate 50 Visitors" }));
+    expect(screen.getByText(/Sandbox · 50 visitors/)).toBeInTheDocument();
+    expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBe(before);
   });
 });

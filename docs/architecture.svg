@@ -1,0 +1,292 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 860" width="1280" height="860" role="img" aria-labelledby="title desc">
+  <title id="title">Dyno-Dan v2 — Architecture &amp; Three-Visitor Data Flow</title>
+  <desc id="desc">Browser-local data flow verified against src/ for Visitor A (new), Visitor B (returning in same tab), and Visitor C (new session reading A and B localStorage policy), separating sequential steps 1-5 from storage, control, local evolvers, and external network calls.</desc>
+  <defs>
+    <style>
+      .bg { fill: #0b1220; }
+      .hdr { fill: #111c31; stroke: #2c4163; stroke-width: 1.5; }
+      .box { fill: #132138; stroke: #314b70; stroke-width: 1.4; }
+      .box-warn { fill: #1e1926; stroke: #8b5cf6; stroke-width: 1.4; }
+      .box-store { fill: #171e38; stroke: #5267b5; stroke-width: 1.5; }
+      .box-gate { fill: #132822; stroke: #38a169; stroke-width: 1.6; }
+      .box-ext { fill: #2a1829; stroke: #ec4899; stroke-width: 1.5; }
+      .box-ctrl { fill: #1b192e; stroke: #7c3aed; stroke-width: 1.5; }
+      .box-split { fill: #16233a; stroke: #38bdf8; stroke-width: 1.4; }
+      .h1 { font: 700 18px system-ui, -apple-system, sans-serif; fill: #f8fafc; }
+      .h2 { font: 700 13.5px system-ui, -apple-system, sans-serif; fill: #f1f5f9; }
+      .txt { font: 400 12px system-ui, -apple-system, sans-serif; fill: #cbd5e1; }
+      .txt-b { font: 700 12px system-ui, -apple-system, sans-serif; fill: #e2e8f0; }
+      .code { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #8cf0d0; }
+      .code-b { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #93c5fd; }
+      .code-w { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #fcd34d; }
+      .code-p { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #d8b4fe; }
+      .code-e { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #f9a8d4; }
+      .badge-a { fill: #133840; stroke: #38bdf8; stroke-width: 1; }
+      .badge-b { fill: #332712; stroke: #fbbf24; stroke-width: 1; }
+      .badge-c { fill: #123328; stroke: #34d399; stroke-width: 1; }
+      .p-a { stroke: #38bdf8; stroke-width: 2.2; fill: none; }
+      .p-b { stroke: #fbbf24; stroke-width: 2.2; fill: none; stroke-dasharray: 8 5; }
+      .p-c { stroke: #34d399; stroke-width: 2.2; fill: none; stroke-dasharray: 3 4; }
+      .p-upd { stroke: #c084fc; stroke-width: 2; fill: none; }
+      .p-ext { stroke: #f472b6; stroke-width: 2; fill: none; stroke-dasharray: 6 3; }
+      .p-del { stroke: #f87171; stroke-width: 1.8; fill: none; stroke-dasharray: 4 3; }
+    </style>
+    <marker id="m-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="m-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="m-c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+    </marker>
+    <marker id="m-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#c084fc"/>
+    </marker>
+    <marker id="m-e" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f472b6"/>
+    </marker>
+    <marker id="m-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1280" height="860" rx="14"/>
+
+  <!-- HEADER & LEGEND -->
+  <rect class="hdr" x="18" y="14" width="1244" height="90" rx="10"/>
+  <text class="h1" x="34" y="40">Dyno-Dan v2 — Browser-Local Architecture &amp; 3-Visitor Data Flow (Verified Against src/)</text>
+  <text class="txt" x="34" y="61">Numbered steps (1-5) show sequential visitor runtime. Storage, Control Page, Local Evolvers, and External APIs are supporting layers.</text>
+
+  <!-- Legend row -->
+  <line class="p-a" x1="34" y1="84" x2="66" y2="84" marker-end="url(#m-a)"/>
+  <text class="txt" x="74" y="88">A: New (1st visit)</text>
+
+  <line class="p-b" x1="200" y1="84" x2="232" y2="84" marker-end="url(#m-b)"/>
+  <text class="txt" x="240" y="88">B: Returning (same tab)</text>
+
+  <line class="p-c" x1="406" y1="84" x2="438" y2="84" marker-end="url(#m-c)"/>
+  <text class="txt" x="446" y="88">C: New (after A &amp; B)</text>
+
+  <line class="p-upd" x1="598" y1="84" x2="630" y2="84" marker-end="url(#m-p)"/>
+  <text class="txt" x="638" y="88">Read / Write local state</text>
+
+  <line class="p-ext" x1="806" y1="84" x2="838" y2="84" marker-end="url(#m-e)"/>
+  <text class="txt" x="846" y="88">External network (opt.)</text>
+
+  <line class="p-del" x1="1014" y1="84" x2="1046" y2="84" marker-end="url(#m-r)"/>
+  <text class="txt" x="1054" y="88">Block / Delete / Reset</text>
+
+  <!-- ==================== COLUMN 1: 3 VISITORS + MISSING/CAPS (x=18..254, w=236) ==================== -->
+  <rect class="box" x="18" y="124" width="236" height="114" rx="10"/>
+  <rect class="badge-a" x="30" y="134" width="88" height="22" rx="11"/>
+  <text class="code" x="38" y="149">VISITOR A</text>
+  <text class="h2" x="126" y="150">New (1st)</text>
+  <text class="txt" x="30" y="174">Empty sessionStorage and</text>
+  <text class="txt" x="30" y="192">empty localStorage; starts</text>
+  <text class="txt" x="30" y="210">from priors (α=1, β=1).</text>
+
+  <rect class="box" x="18" y="254" width="236" height="128" rx="10"/>
+  <rect class="badge-b" x="30" y="264" width="88" height="22" rx="11"/>
+  <text class="code-w" x="38" y="279">VISITOR B</text>
+  <text class="h2" x="126" y="280">Returning</text>
+  <text class="txt" x="30" y="304">Reload in tab OR return later:</text>
+  <text class="txt" x="30" y="322">LS visitor-seen="1" + SS</text>
+  <text class="txt" x="30" y="340">sticky arm (if same tab).</text>
+  <text class="code-w" x="30" y="362">Same tab skips Step 2.</text>
+
+  <rect class="box" x="18" y="398" width="236" height="124" rx="10"/>
+  <rect class="badge-c" x="30" y="408" width="88" height="22" rx="11"/>
+  <text class="code" x="38" y="423">VISITOR C</text>
+  <text class="h2" x="126" y="424">New (Later)</text>
+  <text class="txt" x="30" y="448">Fresh session after A &amp; B:</text>
+  <text class="txt" x="30" y="466">sessionStorage empty, but</text>
+  <text class="txt" x="30" y="484">reads A+B learned policy</text>
+  <text class="code" x="30" y="504">from localStorage.</text>
+
+  <rect class="box-warn" x="18" y="542" width="236" height="298" rx="10"/>
+  <text class="h2" x="30" y="566">Explicit Scope &amp; Boundaries</text>
+  <text class="txt-b" x="30" y="592">Images / Frames:</text>
+  <text class="txt" x="30" y="610">Not editable in this app.</text>
+  <text class="txt" x="30" y="628">SiteSection holds text and</text>
+  <text class="txt" x="30" y="646">links only; canvas, video,</text>
+  <text class="txt" x="30" y="664">form &amp; locked nodes stay fixed.</text>
+  <text class="txt-b" x="30" y="692">Cross-Device Learning:</text>
+  <text class="txt" x="30" y="710">None (no backend / DB).</text>
+  <text class="txt-b" x="30" y="738">Hardened Safeguards:</text>
+  <text class="txt" x="30" y="756">• pagehide auto-bounce (0)</text>
+  <text class="txt" x="30" y="774">• 1 reward per sticky session</text>
+  <text class="txt" x="30" y="792">• Cohort stays in sandbox</text>
+  <text class="txt" x="30" y="810">• ipwho.is is opt-in only</text>
+
+  <!-- ==================== COLUMN 2: SEQUENTIAL RUNTIME 1..4 (x=298..608, w=310) ==================== -->
+  <rect class="box-split" x="298" y="124" width="310" height="160" rx="10"/>
+  <text class="h2" x="312" y="148">1. Context &amp; Returning Check</text>
+  <text class="code-b" x="312" y="168">contextSignals: detectVisitorOrigin()</text>
+  <text class="txt" x="312" y="188">Collects locale, timezone, width, net,</text>
+  <text class="txt" x="312" y="206">reduced-motion, and day/night hour.</text>
+  <text class="code-w" x="312" y="228">readVisitorType() → "new"|"returning"</text>
+  <text class="code-w" x="312" y="248">readStickySelection() (session.ts)</text>
+  <text class="txt-b" x="312" y="270">SPLIT: B has sticky arm → jump to 3</text>
+
+  <rect class="box" x="298" y="308" width="310" height="142" rx="10"/>
+  <text class="h2" x="312" y="332">2. Brain 2: Bandit Select (A &amp; C)</text>
+  <text class="code-b" x="312" y="352">selectVariantForContext() (bandit.ts)</text>
+  <text class="txt" x="312" y="372">Reads verified arms &amp; policy from</text>
+  <text class="txt" x="312" y="390">localStorage (C sees A+B α/β counts).</text>
+  <text class="txt" x="312" y="408">Samples Beta(α,β); saves sticky choice</text>
+  <text class="code" x="312" y="428">via writeStickySelection().</text>
+
+  <rect class="box-gate" x="298" y="474" width="310" height="150" rx="10"/>
+  <text class="h2" x="312" y="498">3. REJOIN · Verification Gate</text>
+  <text class="code" x="312" y="518">verifyCandidateArm() (verification.ts)</text>
+  <text class="txt" x="312" y="538">A, B (sticky), and C rejoin here:</text>
+  <text class="txt" x="312" y="556">• AST, CTA visible, WCAG ≥ 4.5:1</text>
+  <text class="txt" x="312" y="574">• Safe links &amp; reduced-motion rules</text>
+  <text class="txt" x="312" y="592">• resolveEffectiveMotionTier() clamps</text>
+  <text class="txt" x="312" y="610">  tier; failures retain healthyAst.</text>
+
+  <rect class="box" x="298" y="648" width="310" height="192" rx="10"/>
+  <text class="h2" x="312" y="672">4. SDK DOM Mutator &amp; Tracker</text>
+  <text class="code-b" x="312" y="692">createDynoSDK() · applyVariantToDOM()</text>
+  <text class="txt" x="312" y="712">Sets --dyno-* CSS vars, data-dyno-*</text>
+  <text class="txt" x="312" y="730">attrs &amp; flex order. Never edits imgs;</text>
+  <text class="txt" x="312" y="748">locks [data-dyno-lock]/canvas/video/form.</text>
+  <text class="code-b" x="312" y="772">createEngagementTracker()</text>
+  <text class="txt" x="312" y="790">Tracks cta-click &amp; pagehide bounce;</text>
+  <text class="txt" x="312" y="808">dedupes 1 reward per sticky session.</text>
+  <text class="txt" x="312" y="826">sdk.stop() runs restoreDOMState().</text>
+
+  <!-- ==================== COLUMN 3: STORAGE, STEP 5, CONTROL (x=660..968, w=308) ==================== -->
+  <rect class="box-store" x="660" y="124" width="308" height="202" rx="10"/>
+  <text class="h2" x="674" y="148">Browser Storage (Read &amp; Retention)</text>
+  <text class="code-b" x="674" y="170">localStorage (until Reset / clear)</text>
+  <text class="txt" x="674" y="188">• dyno-dan-site:&lt;id&gt; (arms, α/β)</text>
+  <text class="txt" x="674" y="206">• dyno-dan-visitor-seen ("1")</text>
+  <text class="code-w" x="674" y="232">sessionStorage (tab lifetime only)</text>
+  <text class="txt" x="674" y="250">• dyno-dan-selection (arm +</text>
+  <text class="txt" x="674" y="268">  policyVersion + rewarded flag)</text>
+  <text class="code-p" x="674" y="294">React Memory (lost on reload)</text>
+  <text class="txt" x="674" y="312">• 50 events, sandboxPolicy, apiKey</text>
+
+  <rect class="box-store" x="660" y="350" width="308" height="154" rx="10"/>
+  <text class="h2" x="674" y="374">5. Reward &amp; Decay Update</text>
+  <text class="code-b" x="674" y="394">recordReward() (bandit.ts)</text>
+  <text class="txt" x="674" y="414">On CTA (+1) or pagehide bounce (0):</text>
+  <text class="txt" x="674" y="432">decays context &amp; globalPriors by</text>
+  <text class="txt" x="674" y="450">0.999^(hours); cohort uses sandbox.</text>
+  <text class="code-p" x="674" y="472">savePersistedSiteState() → Storage</text>
+  <text class="txt" x="674" y="490">(Sandbox cohort never steers live LS)</text>
+
+  <rect class="box-ctrl" x="660" y="528" width="308" height="312" rx="10"/>
+  <text class="h2" x="674" y="552">Control Page &amp; Data Controls</text>
+  <text class="code-p" x="674" y="572">ControlPage · Inspector · App.tsx</text>
+  <text class="txt-b" x="674" y="598">Read &amp; Inspect:</text>
+  <text class="txt" x="674" y="616">• Origin, getDiagnostics(), 50 events</text>
+  <text class="txt" x="674" y="634">• contextPosteriors table &amp; diffAST()</text>
+  <text class="txt" x="674" y="652">• exportPolicyJSON() (manual copy)</text>
+  <text class="txt-b" x="674" y="680">Update &amp; Delete:</text>
+  <text class="code-w" x="674" y="700">• Reset Policy →</text>
+  <text class="txt" x="688" y="718">deletes LS, SS stickiness, bumps ver</text>
+  <text class="code-w" x="674" y="740">• Clear Stickiness / New Visit →</text>
+  <text class="txt" x="688" y="758">clearStickySelection() deletes SS</text>
+  <text class="code-w" x="674" y="780">• sdk.stop() → restoreDOMState()</text>
+  <text class="txt" x="674" y="802">• onFault() tests Gate rejection;</text>
+  <text class="txt" x="674" y="820">  evolveVariantGeneration() prunes arm.</text>
+
+  <!-- ==================== COLUMN 4: EXTERNAL VS LOCAL EVOLVERS (x=1010..1262, w=252) ==================== -->
+  <rect class="box-ext" x="1010" y="124" width="252" height="296" rx="10"/>
+  <text class="h2" x="1024" y="148">External Services (Opt.)</text>
+  <text class="txt" x="1024" y="168">Network calls leaving browser:</text>
+
+  <text class="code-e" x="1024" y="196">1) GET https://ipwho.is/</text>
+  <text class="txt" x="1024" y="216">Opt-in only (allowGeoIp: true);</text>
+  <text class="txt" x="1024" y="234">disclosed button click sends IP.</text>
+  <text class="txt" x="1024" y="252">Default mount uses browser-intl.</text>
+
+  <text class="code-e" x="1024" y="284">2) POST BYO LLM Endpoint</text>
+  <text class="txt" x="1024" y="304">requestEndpoint() only if</text>
+  <text class="txt" x="1024" y="322">user enters URL + clicks</text>
+  <text class="txt" x="1024" y="340">Evolve Variants with AI.</text>
+  <text class="txt" x="1024" y="358">Sends AST/policy/env JSON;</text>
+  <text class="txt" x="1024" y="376">apiKey stays in memory.</text>
+
+  <rect class="box" x="1010" y="446" width="252" height="394" rx="10"/>
+  <text class="h2" x="1024" y="470">Local Evolvers (In-Browser)</text>
+  <text class="txt" x="1024" y="490">100% client-side; zero network:</text>
+
+  <text class="code" x="1024" y="518">1) Zero-Key AI Fallback</text>
+  <text class="txt" x="1024" y="538">makeFallback() in</text>
+  <text class="txt" x="1024" y="556">llmStrategist.ts inspects</text>
+  <text class="txt" x="1024" y="574">policy &amp; context heuristics.</text>
+
+  <text class="code" x="1024" y="606">2) Genetic Arm Breeder</text>
+  <text class="txt" x="1024" y="626">evolveVariantGeneration() in</text>
+  <text class="txt" x="1024" y="644">evolution.ts mutates 2-3</text>
+  <text class="txt" x="1024" y="662">genes from top parent arm</text>
+  <text class="txt" x="1024" y="680">(order, layout, CTA, density,</text>
+  <text class="txt" x="1024" y="698">collapsedIds, palette) and</text>
+  <text class="txt" x="1024" y="716">prunes weakest arm (&gt;3 pulls).</text>
+
+  <text class="code" x="1024" y="748">3) Safe Custom HTML Parser</text>
+  <text class="txt" x="1024" y="768">parseCustomHtmlToAST() in</text>
+  <text class="txt" x="1024" y="786">siteAst.ts builds typed AST</text>
+  <text class="txt" x="1024" y="804">without innerHTML/eval.</text>
+
+  <!-- ==================== CLEANLY ROUTED ARROWS ==================== -->
+  <!-- Visitors -> Step 1 (x=254..298) -->
+  <path class="p-a" d="M 254 176 L 296 176" marker-end="url(#m-a)"/>
+  <path class="p-b" d="M 254 316 L 270 316 L 270 212 L 296 212" marker-end="url(#m-b)"/>
+  <path class="p-c" d="M 254 460 L 280 460 L 280 242 L 296 242" marker-end="url(#m-c)"/>
+
+  <!-- Step 1 -> External ipwho.is (top corridor y=114) -->
+  <path class="p-ext" d="M 453 124 L 453 114 L 1136 114 L 1136 122" marker-end="url(#m-e)"/>
+
+  <!-- Step 1 <-> Storage sessionStorage (y=248) -->
+  <line class="p-b" x1="608" y1="248" x2="658" y2="248" marker-end="url(#m-b)"/>
+
+  <!-- Step 1 -> Step 2 (New Visitors A & C) -->
+  <line class="p-a" x1="430" y1="284" x2="430" y2="306" marker-end="url(#m-a)"/>
+  <line class="p-c" x1="476" y1="284" x2="476" y2="306" marker-end="url(#m-c)"/>
+
+  <!-- Step 1 -> Step 3 (Visitor B bypasses Step 2 via x=289) -->
+  <path class="p-b" d="M 298 268 L 289 268 L 289 538 L 296 538" marker-end="url(#m-b)"/>
+
+  <!-- Storage (localStorage) -> Step 2 (C reads A+B policy via x=622) -->
+  <path class="p-c" d="M 660 186 L 622 186 L 622 366 L 610 366" marker-end="url(#m-c)"/>
+
+  <!-- Step 2 -> Storage (writeStickySelection via x=632) -->
+  <path class="p-a" d="M 608 408 L 632 408 L 632 268 L 658 268" marker-end="url(#m-a)"/>
+
+  <!-- Step 2 -> Step 3 (A & C rejoin B) -->
+  <line class="p-a" x1="430" y1="450" x2="430" y2="472" marker-end="url(#m-a)"/>
+  <line class="p-c" x1="476" y1="450" x2="476" y2="472" marker-end="url(#m-c)"/>
+
+  <!-- Step 3 -> Step 4 (all 3 visitors continue together) -->
+  <line class="p-a" x1="430" y1="624" x2="430" y2="646" marker-end="url(#m-a)"/>
+  <line class="p-b" x1="453" y1="624" x2="453" y2="646" marker-end="url(#m-b)"/>
+  <line class="p-c" x1="476" y1="624" x2="476" y2="646" marker-end="url(#m-c)"/>
+
+  <!-- Step 3 -> Control (Fault rejection / block via x=650) -->
+  <path class="p-del" d="M 608 564 L 650 564 L 650 806 L 658 806" marker-end="url(#m-r)"/>
+
+  <!-- Step 4 -> Step 5 (Engagement triggers reward via x=641) -->
+  <path class="p-upd" d="M 608 708 L 641 708 L 641 424 L 658 424" marker-end="url(#m-p)"/>
+
+  <!-- Step 5 -> Storage (savePersistedSiteState) -->
+  <line class="p-upd" x1="814" y1="350" x2="814" y2="328" marker-end="url(#m-p)"/>
+
+  <!-- Step 4 -> Control (in-memory SDK events) -->
+  <line class="p-upd" x1="608" y1="756" x2="658" y2="756" marker-end="url(#m-p)"/>
+
+  <!-- Control -> Storage Delete/Reset (via x=980 corridor, up to y=194) -->
+  <path class="p-del" d="M 968 718 L 980 718 L 980 194 L 970 194" marker-end="url(#m-r)"/>
+
+  <!-- Control -> Local Evolvers & External BYO LLM (via x=992 corridor) -->
+  <path class="p-upd" d="M 968 588 L 1008 588" marker-end="url(#m-p)"/>
+  <path class="p-ext" d="M 968 560 L 992 560 L 992 316 L 1008 316" marker-end="url(#m-e)"/>
+
+  <!-- Local Evolvers & BYO LLM -> Step 3 Verification Gate (via bottom corridor y=850) -->
+  <path class="p-ext" d="M 1010 388 L 1002 388 L 1002 850 L 274 850" />
+  <path class="p-upd" d="M 1136 840 L 1136 850 L 274 850 L 274 584 L 296 584" marker-end="url(#m-p)"/>
+</svg>

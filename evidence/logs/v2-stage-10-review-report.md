@@ -1,0 +1,1 @@
+I found no definite, actionable bugs in the changed code. TypeScript compilation passed; the test run could not start because the environment denied access while loading the Vitest configuration.

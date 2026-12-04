@@ -47,7 +47,7 @@ describe("portable DOM SDK", () => {
   });
   it("supports session stickiness, secret-free policy export, and safe embed snippets", async () => {
     const { readStickySelection, writeStickySelection } = await import("../../src/sdk");
-    writeStickySelection({ armId: "a", policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion" }); expect(readStickySelection()?.armId).toBe("a");
+    writeStickySelection({ armId: "a", policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion", rewarded: true }); expect(readStickySelection()?.armId).toBe("a"); expect(readStickySelection()?.rewarded).toBe(true);
     const json = exportPolicyJSON(createInitialPolicyState(["a"], 0), [arm], ast.siteId); expect(json).not.toContain("apiKey"); expect(JSON.parse(json).linksAreSafe).toBe(true);
     expect(generateEmbedSnippet({ sdkUrl: 'https://cdn/x"><bad', policyUrl: "https://cdn/p", targetSiteId: ast.siteId })).not.toContain("<bad");
   });
@@ -67,12 +67,27 @@ describe("portable DOM SDK", () => {
     localStorage.setItem(key, JSON.stringify({ version: 1, siteId: ast.siteId, arms: [{ id: "bad" }], policy: {}, evolvedCount: 0, updatedAt: 1 }));
     expect(loadPersistedSiteState(ast.siteId)).toBeUndefined();
   });
+  it("accepts incremented policy versions after reset", () => {
+    const state = { version: 1, siteId: ast.siteId, arms: [arm], policy: { ...createInitialPolicyState([arm.id], 10), version: 2 }, evolvedCount: 0, updatedAt: 20 };
+    expect(savePersistedSiteState(state)).toBe(true); expect(loadPersistedSiteState(ast.siteId)?.policy.version).toBe(2);
+  });
   it("disconnects observers and click listeners on tracker stop", () => {
     const host = root(); const disconnect = vi.fn(); const observe = vi.fn();
     class FakeObserver { constructor(_callback: IntersectionObserverCallback) {} observe = observe; disconnect = disconnect; unobserve() {} takeRecords() { return []; } }
     const tracker = createEngagementTracker(host, { intersectionObserver: FakeObserver as unknown as typeof IntersectionObserver, now: () => 123 }); const listener = vi.fn(); tracker.subscribe(listener); tracker.start();
     expect(observe).toHaveBeenCalled(); const button = host.querySelector("button[data-dyno-cta]")!; button.dispatchEvent(new MouseEvent("click", { bubbles: true })); expect(listener).toHaveBeenCalled(); tracker.stop(); expect(disconnect).toHaveBeenCalled(); const count = listener.mock.calls.length; button.dispatchEvent(new MouseEvent("click", { bubbles: true })); expect(listener).toHaveBeenCalledTimes(count); tracker.stop();
     host.remove();
+  });
+  it("emits one pagehide bounce without a CTA click and suppresses it after a click", () => {
+    const host = root(); const tracker = createEngagementTracker(host); const events: string[] = []; tracker.subscribe(event => events.push(event.type)); tracker.start();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(events.filter(type => type === "bounce")).toHaveLength(1);
+    window.dispatchEvent(new Event("pagehide")); expect(events.filter(type => type === "bounce")).toHaveLength(1);
+    tracker.stop(); host.remove();
+
+    const clickedHost = root(); const clickedTracker = createEngagementTracker(clickedHost); const clickedEvents: string[] = []; clickedTracker.subscribe(event => clickedEvents.push(event.type)); clickedTracker.start();
+    clickedHost.querySelector("button[data-dyno-cta]")?.dispatchEvent(new MouseEvent("click", { bubbles: true })); window.dispatchEvent(new Event("pagehide"));
+    expect(clickedEvents).toContain("cta-click"); expect(clickedEvents).not.toContain("bounce"); clickedTracker.stop(); clickedHost.remove();
   });
   it("exposes diagnostics and lifecycle events", () => {
     const host = root(); const events: string[] = []; const sdk = createDynoSDK({ root: host, ast, environment: env, onEvent: event => events.push(event.type) }); const unsubscribe = sdk.subscribe(event => events.push(`sub:${event.type}`));

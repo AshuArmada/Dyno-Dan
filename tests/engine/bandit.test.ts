@@ -7,6 +7,7 @@ const other: BanditContext = { ...context, device: "mobile", network: "slow" };
 const random = (values: number[]) => { let i = 0; return () => values[i++ % values.length]; };
 
 describe("contextual Thompson bandit", () => {
+  it("uses slow hourly decay by default", () => expect(createInitialPolicyState(["a"]).decayFactor).toBe(0.999));
   it("encodes every context dimension canonically", () => expect(encodeContextKey(context)).toBe("US|desktop|day|new|fast|motion"));
   it("samples deterministically with injectable randomness and falls back to global priors", () => {
     const arms = BUILTIN_ARM_CATALOG["cloud-saas"];
@@ -26,6 +27,15 @@ describe("contextual Thompson bandit", () => {
     const longInterval = recordReward({ context, armId: "a", reward: 0, timestamp: 30 * 24 * 60 * 60 * 1000 }, next, { random: () => 0.5, now: () => 30 * 24 * 60 * 60 * 1000 });
     expect(longInterval.contextPosteriors[encodeContextKey(context)].a.alpha).toBeLessThan(1.1);
     expect(longInterval.contextPosteriors[encodeContextKey(context)].a.beta).toBeGreaterThan(1.9);
+  });
+  it("updates global priors so unseen contexts inherit cross-context learning", () => {
+    const arm = BUILTIN_ARM_CATALOG["cloud-saas"][0];
+    const state = createInitialPolicyState([arm.id], 0);
+    const learned = recordReward({ context, armId: arm.id, reward: 1, timestamp: 3_600_000 }, state, { random: () => 0.5, now: () => 3_600_000 });
+    expect(learned.globalPriors[arm.id].alpha).toBe(2);
+    expect(learned.globalPriors[arm.id].beta).toBe(1);
+    expect(learned.contextPosteriors[encodeContextKey(context)][arm.id].alpha).toBe(2);
+    expect(selectVariantForContext(other, [arm], learned, { random: () => 0.5, now: () => 3_600_000 }).usedGlobalPrior).toBe(true);
   });
   it("learns distinct context affinities in a seeded cohort", () => {
     const ast = BUILTIN_TARGETS["cloud-saas"];
