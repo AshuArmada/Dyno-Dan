@@ -55,8 +55,8 @@
 
   <!-- HEADER & LEGEND -->
   <rect class="hdr" x="18" y="14" width="1244" height="90" rx="10"/>
-  <text class="h1" x="34" y="40">Dyno-Dan v2 — Browser-Local Architecture &amp; 3-Visitor Data Flow (Verified Against src/)</text>
-  <text class="txt" x="34" y="61">Numbered steps (1-5) show sequential visitor runtime. Storage, Control Page, Local Evolvers, and External APIs are supporting layers.</text>
+  <text class="h1" x="34" y="40">Dyno-Dan v2 — Full-Stack Architecture &amp; 3-Visitor Data Flow (Verified Against src/ &amp; server/)</text>
+  <text class="txt" x="34" y="61">Numbered steps (1-5) show sequential visitor runtime. Shared Server + Browser Storage, Control Page, Local Evolvers &amp; External APIs support it.</text>
 
   <!-- Legend row -->
   <line class="p-a" x1="34" y1="84" x2="66" y2="84" marker-end="url(#m-a)"/>
@@ -99,25 +99,25 @@
   <rect class="badge-c" x="30" y="408" width="88" height="22" rx="11"/>
   <text class="code" x="38" y="423">VISITOR C</text>
   <text class="h2" x="126" y="424">New (Later)</text>
-  <text class="txt" x="30" y="448">Fresh session after A &amp; B:</text>
-  <text class="txt" x="30" y="466">sessionStorage empty, but</text>
-  <text class="txt" x="30" y="484">reads A+B learned policy</text>
-  <text class="code" x="30" y="504">from localStorage.</text>
+  <text class="txt" x="30" y="448">Separate browser after A &amp; B:</text>
+  <text class="txt" x="30" y="466">sessionStorage empty, fetches</text>
+  <text class="txt" x="30" y="484">A+B shared policy from</text>
+  <text class="code" x="30" y="504">/api/policy (or LS fallback).</text>
 
   <rect class="box-warn" x="18" y="542" width="236" height="298" rx="10"/>
-  <text class="h2" x="30" y="566">Explicit Scope &amp; Boundaries</text>
+  <text class="h2" x="30" y="566">Explicit Scope &amp; Safeguards</text>
   <text class="txt-b" x="30" y="592">Images / Frames:</text>
   <text class="txt" x="30" y="610">Not editable in this app.</text>
   <text class="txt" x="30" y="628">SiteSection holds text and</text>
   <text class="txt" x="30" y="646">links only; canvas, video,</text>
   <text class="txt" x="30" y="664">form &amp; locked nodes stay fixed.</text>
-  <text class="txt-b" x="30" y="692">Cross-Device Learning:</text>
-  <text class="txt" x="30" y="710">None (no backend / DB).</text>
-  <text class="txt-b" x="30" y="738">Hardened Safeguards:</text>
-  <text class="txt" x="30" y="756">• pagehide auto-bounce (0)</text>
-  <text class="txt" x="30" y="774">• 1 reward per sticky session</text>
-  <text class="txt" x="30" y="792">• Cohort stays in sandbox</text>
-  <text class="txt" x="30" y="810">• ipwho.is is opt-in only</text>
+  <text class="txt-b" x="30" y="692">Cross-Browser ML:</text>
+  <text class="txt" x="30" y="710">Shared server /api/policy +</text>
+  <text class="txt" x="30" y="728">policies.json (LS fallback).</text>
+  <text class="txt-b" x="30" y="754">Verified Protections:</text>
+  <text class="txt" x="30" y="772">• Reload→click upgrades 0→1</text>
+  <text class="txt" x="30" y="790">• 5s hidden dwell / >=30 prune</text>
+  <text class="txt" x="30" y="808">• Cohort sandbox; opt-in geo</text>
 
   <!-- ==================== COLUMN 2: SEQUENTIAL RUNTIME 1..4 (x=298..608, w=310) ==================== -->
   <rect class="box-split" x="298" y="124" width="310" height="160" rx="10"/>
@@ -153,28 +153,28 @@
   <text class="txt" x="312" y="730">attrs &amp; flex order. Never edits imgs;</text>
   <text class="txt" x="312" y="748">locks [data-dyno-lock]/canvas/video/form.</text>
   <text class="code-b" x="312" y="772">createEngagementTracker()</text>
-  <text class="txt" x="312" y="790">Tracks cta-click &amp; pagehide bounce;</text>
-  <text class="txt" x="312" y="808">dedupes 1 reward per sticky session.</text>
+  <text class="txt" x="312" y="790">5s hidden / pagehide bounce (0);</text>
+  <text class="txt" x="312" y="808">later CTA click upgrades 0 → +1.</text>
   <text class="txt" x="312" y="826">sdk.stop() runs restoreDOMState().</text>
 
   <!-- ==================== COLUMN 3: STORAGE, STEP 5, CONTROL (x=660..968, w=308) ==================== -->
   <rect class="box-store" x="660" y="124" width="308" height="202" rx="10"/>
-  <text class="h2" x="674" y="148">Browser Storage (Read &amp; Retention)</text>
-  <text class="code-b" x="674" y="170">localStorage (until Reset / clear)</text>
-  <text class="txt" x="674" y="188">• dyno-dan-site:&lt;id&gt; (arms, α/β)</text>
-  <text class="txt" x="674" y="206">• dyno-dan-visitor-seen ("1")</text>
-  <text class="code-w" x="674" y="232">sessionStorage (tab lifetime only)</text>
-  <text class="txt" x="674" y="250">• dyno-dan-selection (arm +</text>
-  <text class="txt" x="674" y="268">  policyVersion + rewarded flag)</text>
+  <text class="h2" x="674" y="148">Shared Server &amp; Browser Storage</text>
+  <text class="code-b" x="674" y="170">server/policyStore.ts (Node API)</text>
+  <text class="txt" x="674" y="188">• policies.json: shared arms, α/β</text>
+  <text class="txt" x="674" y="206">• Bounded sessionRewards (24h/1k)</text>
+  <text class="code-w" x="674" y="232">localStorage &amp; sessionStorage</text>
+  <text class="txt" x="674" y="250">• LS: fallback policy + visitor-seen</text>
+  <text class="txt" x="674" y="268">• SS: sticky arm + rewardState</text>
   <text class="code-p" x="674" y="294">React Memory (lost on reload)</text>
   <text class="txt" x="674" y="312">• 50 events, sandboxPolicy, apiKey</text>
 
   <rect class="box-store" x="660" y="350" width="308" height="154" rx="10"/>
   <text class="h2" x="674" y="374">5. Reward &amp; Decay Update</text>
   <text class="code-b" x="674" y="394">recordReward() (bandit.ts)</text>
-  <text class="txt" x="674" y="414">On CTA (+1) or pagehide bounce (0):</text>
-  <text class="txt" x="674" y="432">decays context &amp; globalPriors by</text>
-  <text class="txt" x="674" y="450">0.999^(hours); cohort uses sandbox.</text>
+  <text class="txt" x="674" y="414">POST /api/reward (+ local fallback):</text>
+  <text class="txt" x="674" y="432">upgrades bounce→click, decays by</text>
+  <text class="txt" x="674" y="450">0.999^(hr), updates context+global.</text>
   <text class="code-p" x="674" y="472">savePersistedSiteState() → Storage</text>
   <text class="txt" x="674" y="490">(Sandbox cohort never steers live LS)</text>
 
@@ -226,7 +226,7 @@
   <text class="txt" x="1024" y="662">genes from top parent arm</text>
   <text class="txt" x="1024" y="680">(order, layout, CTA, density,</text>
   <text class="txt" x="1024" y="698">collapsedIds, palette) and</text>
-  <text class="txt" x="1024" y="716">prunes weakest arm (&gt;3 pulls).</text>
+  <text class="txt" x="1024" y="716">prunes weakest arm (&gt;=30 pulls).</text>
 
   <text class="code" x="1024" y="748">3) Safe Custom HTML Parser</text>
   <text class="txt" x="1024" y="768">parseCustomHtmlToAST() in</text>

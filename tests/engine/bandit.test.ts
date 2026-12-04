@@ -37,6 +37,19 @@ describe("contextual Thompson bandit", () => {
     expect(learned.contextPosteriors[encodeContextKey(context)][arm.id].alpha).toBe(2);
     expect(selectVariantForContext(other, [arm], learned, { random: () => 0.5, now: () => 3_600_000 }).usedGlobalPrior).toBe(true);
   });
+  it("reverses a tentative bounce miss when the same session converts", () => {
+    const bounced = recordReward({ context, armId: "a", reward: 0, timestamp: 1 }, createInitialPolicyState(["a"], 0), { random: () => 0.5, now: () => 1 });
+    const converted = recordReward({ context, armId: "a", reward: 1, upgradeFromBounce: true, timestamp: 2 }, bounced, { random: () => 0.5, now: () => 2 });
+    expect(converted.contextPosteriors[encodeContextKey(context)].a).toMatchObject({ alpha: 2, beta: 1 });
+    expect(converted.globalPriors.a).toMatchObject({ alpha: 2, beta: 1 });
+  });
+  it("blends learned global priors into sparse exact-context buckets", () => {
+    const arm = BUILTIN_ARM_CATALOG["cloud-saas"][0];
+    const key = encodeContextKey(context);
+    const state = { ...createInitialPolicyState([arm.id], 0), globalPriors: { [arm.id]: { armId: arm.id, alpha: 8, beta: 2, updatedAt: 0 } }, contextPosteriors: { [key]: { [arm.id]: { armId: arm.id, alpha: 2, beta: 1, updatedAt: 0 } } } };
+    const selected = selectVariantForContext(context, [arm], state, { random: () => 0.5, now: () => 1 });
+    expect(selected.usedGlobalPrior).toBe(true);
+  });
   it("learns distinct context affinities in a seeded cohort", () => {
     const ast = BUILTIN_TARGETS["cloud-saas"];
     const arms = BUILTIN_ARM_CATALOG["cloud-saas"];

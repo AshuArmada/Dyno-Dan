@@ -4,6 +4,7 @@ dist/
 dist-ssr/
 .vite/
 coverage/
+server/data/
 
 # Environment & Secrets
 .env

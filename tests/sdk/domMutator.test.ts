@@ -47,7 +47,7 @@ describe("portable DOM SDK", () => {
   });
   it("supports session stickiness, secret-free policy export, and safe embed snippets", async () => {
     const { readStickySelection, writeStickySelection } = await import("../../src/sdk");
-    writeStickySelection({ armId: "a", policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion", rewarded: true }); expect(readStickySelection()?.armId).toBe("a"); expect(readStickySelection()?.rewarded).toBe(true);
+    writeStickySelection({ armId: "a", policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion", rewardState: "bounced" }); expect(readStickySelection()?.armId).toBe("a"); expect(readStickySelection()?.rewardState).toBe("bounced"); expect(readStickySelection()?.sessionId).toBeTruthy();
     const json = exportPolicyJSON(createInitialPolicyState(["a"], 0), [arm], ast.siteId); expect(json).not.toContain("apiKey"); expect(JSON.parse(json).linksAreSafe).toBe(true);
     expect(generateEmbedSnippet({ sdkUrl: 'https://cdn/x"><bad', policyUrl: "https://cdn/p", targetSiteId: ast.siteId })).not.toContain("<bad");
   });
@@ -88,6 +88,15 @@ describe("portable DOM SDK", () => {
     const clickedHost = root(); const clickedTracker = createEngagementTracker(clickedHost); const clickedEvents: string[] = []; clickedTracker.subscribe(event => clickedEvents.push(event.type)); clickedTracker.start();
     clickedHost.querySelector("button[data-dyno-cta]")?.dispatchEvent(new MouseEvent("click", { bubbles: true })); window.dispatchEvent(new Event("pagehide"));
     expect(clickedEvents).toContain("cta-click"); expect(clickedEvents).not.toContain("bounce"); clickedTracker.stop(); clickedHost.remove();
+  });
+  it("waits 5000ms before a hidden bounce and cancels when the visitor returns", () => {
+    vi.useFakeTimers();
+    const host = root(); const tracker = createEngagementTracker(host); const events: string[] = []; tracker.subscribe(event => events.push(event.type)); tracker.start();
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" }); document.dispatchEvent(new Event("visibilitychange"));
+    vi.advanceTimersByTime(4999); expect(events).not.toContain("bounce");
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" }); document.dispatchEvent(new Event("visibilitychange")); vi.advanceTimersByTime(10); expect(events).not.toContain("bounce");
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" }); document.dispatchEvent(new Event("visibilitychange")); vi.advanceTimersByTime(5000); expect(events.filter(event => event === "bounce")).toHaveLength(1);
+    tracker.stop(); host.remove(); vi.useRealTimers();
   });
   it("exposes diagnostics and lifecycle events", () => {
     const host = root(); const events: string[] = []; const sdk = createDynoSDK({ root: host, ast, environment: env, onEvent: event => events.push(event.type) }); const unsubscribe = sdk.subscribe(event => events.push(`sub:${event.type}`));

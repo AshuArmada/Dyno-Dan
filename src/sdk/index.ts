@@ -7,6 +7,7 @@ export * from "./engagement";
 export * from "./session";
 export * from "./exporter";
 export * from "./persistence";
+export * from "./remoteSync";
 export interface SDKLifecycleEvent { type: "variant-applied" | "variant-rejected" | "engagement" | "sdk-restored"; timestamp: number; armId?: string; motionTier?: MotionTier; reason?: string; engagement?: EngagementEvent }
 export interface SDKDiagnostics { activeArmId?: string; effectiveMotionTier?: MotionTier; layoutMode?: LayoutMode; ctaPlacement?: CtaPlacement; lastApplyResult?: ApplyVariantResult; eventCount: number; recentEvents: SDKLifecycleEvent[]; stickySelection: SessionSelection | null }
 export type StickySelection = SessionSelection;

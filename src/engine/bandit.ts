@@ -11,7 +11,7 @@ export type ArmId = string;
 export interface ArmPosterior { armId: ArmId; alpha: number; beta: number; updatedAt: number }
 export interface BanditPolicyState { version: number; globalPriors: Readonly<Record<ArmId, ArmPosterior>>; contextPosteriors: Readonly<Record<ContextKey, Readonly<Record<ArmId, ArmPosterior>>>>; decayFactor: number }
 export interface BanditDependencies { random: () => number; now: () => number }
-export interface RewardEvent { context: BanditContext; armId: ArmId; reward: number; timestamp?: number }
+export interface RewardEvent { context: BanditContext; armId: ArmId; reward: number; timestamp?: number; upgradeFromBounce?: boolean }
 export interface VariantSelection { armId: ArmId; contextKey: ContextKey; usedGlobalPrior: boolean }
 const DECAY_UNIT_MS = 60 * 60 * 1000;
 
@@ -39,15 +39,21 @@ export function sampleBeta(alpha: number, beta: number, dependencies: BanditDepe
   const a = sampleGamma(alpha, dependencies); const b = sampleGamma(beta, dependencies); return a + b === 0 ? 0.5 : a / (a + b);
 }
 export function selectVariantForContext(context: BanditContext, eligibleArms: readonly MutationVariantArm[], state: BanditPolicyState, dependencies: BanditDependencies): VariantSelection {
-  const contextKey = encodeContextKey(context); const local = state.contextPosteriors[contextKey] ?? {}; let best: MutationVariantArm | undefined; let bestScore = -1;
+  const contextKey = encodeContextKey(context); const local = state.contextPosteriors[contextKey] ?? {}; let best: MutationVariantArm | undefined; let bestScore = -1; let bestUsedGlobal = false;
   for (const arm of eligibleArms) {
-    const posterior = local[arm.id] ?? state.globalPriors[arm.id] ?? { armId: arm.id, alpha: 1, beta: 1, updatedAt: dependencies.now() };
+    const localPosterior = local[arm.id];
+    const globalPosterior = state.globalPriors[arm.id];
+    const localPulls = localPosterior ? localPosterior.alpha + localPosterior.beta - 2 : 0;
+    const sparseWeight = Math.max(0, (5 - localPulls) / 5);
+    const posterior = localPosterior && sparseWeight > 0 && globalPosterior
+      ? { ...localPosterior, alpha: localPosterior.alpha + (globalPosterior.alpha - 1) * sparseWeight, beta: localPosterior.beta + (globalPosterior.beta - 1) * sparseWeight }
+      : localPosterior ?? globalPosterior ?? { armId: arm.id, alpha: 1, beta: 1, updatedAt: dependencies.now() };
     const score = sampleBeta(posterior.alpha, posterior.beta, dependencies);
-    if (!best || score > bestScore) { best = arm; bestScore = score; }
+    if (!best || score > bestScore) { best = arm; bestScore = score; bestUsedGlobal = !localPosterior || (localPulls < 5 && Boolean(globalPosterior)); }
   }
   // Empty armId is the documented safe-default result when no verified candidate is eligible.
   if (!best) return { armId: "", contextKey, usedGlobalPrior: false };
-  return { armId: best.id, contextKey, usedGlobalPrior: !local[best.id] };
+  return { armId: best.id, contextKey, usedGlobalPrior: bestUsedGlobal };
 }
 export function recordReward(event: RewardEvent, state: BanditPolicyState, dependencies: BanditDependencies): BanditPolicyState {
   if (!Number.isFinite(event.reward) || event.reward < 0 || event.reward > 1) throw new RangeError("Reward must be between 0 and 1.");
@@ -55,7 +61,10 @@ export function recordReward(event: RewardEvent, state: BanditPolicyState, depen
   const update = (previous: ArmPosterior | undefined): ArmPosterior => {
     const base = previous ?? { armId: event.armId, alpha: 1, beta: 1, updatedAt: timestamp };
     const elapsedMs = Math.max(0, timestamp - base.updatedAt); const factor = Math.pow(state.decayFactor, elapsedMs / DECAY_UNIT_MS);
-    return { armId: event.armId, alpha: Math.max(1e-6, 1 + (base.alpha - 1) * factor + event.reward), beta: Math.max(1e-6, 1 + (base.beta - 1) * factor + (1 - event.reward)), updatedAt: timestamp };
+    const alpha = 1 + (base.alpha - 1) * factor;
+    const beta = 1 + (base.beta - 1) * factor;
+    const reverseTentativeMiss = Boolean(event.upgradeFromBounce && event.reward === 1);
+    return { armId: event.armId, alpha: Math.max(1e-6, alpha + event.reward), beta: Math.max(1e-6, (reverseTentativeMiss ? Math.max(1, beta - factor) : beta) + (1 - event.reward)), updatedAt: timestamp };
   };
   context[event.armId] = update(context[event.armId] ?? state.globalPriors[event.armId]);
   return { ...state, globalPriors: { ...state.globalPriors, [event.armId]: update(state.globalPriors[event.armId]) }, contextPosteriors: { ...state.contextPosteriors, [key]: context } };

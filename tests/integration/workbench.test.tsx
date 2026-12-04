@@ -26,6 +26,7 @@ describe("v2 live workbench", () => {
   it("opens the Control Page with origin, telemetry, and policy sections", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Control Page" }));
+    expect(await screen.findByText(/Shared Server|Local Browser Fallback/)).toBeInTheDocument();
     expect(screen.getByText("Visitor request")).toBeInTheDocument();
     expect(screen.getByText("Runtime telemetry")).toBeInTheDocument();
     expect(screen.getByText("Context posteriors")).toBeInTheDocument();
@@ -43,7 +44,7 @@ describe("v2 live workbench", () => {
     render(<App />);
     await waitFor(() => expect(screen.getAllByText(/-evolved-/).length).toBeGreaterThanOrEqual(1));
     fireEvent.click(screen.getByRole("button", { name: "Control Page" }));
-    expect(screen.getByText(/Persisted locally/)).toBeInTheDocument();
+    expect(screen.getByText(/Persisted ·/)).toBeInTheDocument();
     const beforeVersion = JSON.parse(localStorage.getItem("dyno-dan-site:cloud-saas") ?? "{}").policy.version;
     expect(sessionStorage.getItem("dyno-dan-selection")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Reset Policy" }));
@@ -62,6 +63,21 @@ describe("v2 live workbench", () => {
     fireEvent.click(cta!);
     expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBe(afterFirst);
     expect(JSON.parse(sessionStorage.getItem("dyno-dan-selection") ?? "{}").rewarded).toBe(true);
+  });
+  it("upgrades a pagehide bounce after remount when the same visitor clicks", async () => {
+    const first = render(<App />);
+    await waitFor(() => expect(sessionStorage.getItem("dyno-dan-selection")).not.toBeNull());
+    window.dispatchEvent(new Event("pagehide"));
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem("dyno-dan-selection") ?? "{}").rewardState).toBe("bounced"));
+    first.unmount();
+    const second = render(<App />);
+    const cta = await screen.findByRole("button", { name: /start free|start your experiment/i });
+    fireEvent.click(cta);
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem("dyno-dan-selection") ?? "{}").rewardState).toBe("converted"));
+    const selection = JSON.parse(sessionStorage.getItem("dyno-dan-selection") ?? "{}");
+    const stored = JSON.parse(localStorage.getItem("dyno-dan-site:cloud-saas") ?? "{}");
+    expect(stored.policy.contextPosteriors[selection.contextKey][selection.armId]).toMatchObject({ alpha: 2, beta: 1 });
+    second.unmount();
   });
   it("keeps simulated cohort learning out of persisted live policy", () => {
     render(<App />);

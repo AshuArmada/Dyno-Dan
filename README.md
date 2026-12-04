@@ -27,7 +27,8 @@ Every candidate—local or LLM-generated—must pass AST validity, required prim
 - `src/sdk/` — lightweight browser runtime for verified DOM application, engagement tracking, session stickiness, rollback, and embed/policy export.
 - `src/adapters/` — LLM strategist providers, deterministic fallback strategist, and context signals.
 - `src/ui/` — React multi-site/custom-HTML workbench, visitor personas, cohort simulator, and intelligence inspector.
-- `tests/` — deterministic engine, adapter, SDK, and workbench coverage.
+- `server/` — shared Node policy/reward API (`policyStore.ts`, `index.ts`) with bounded session deduplication and static `dist/` serving.
+- `tests/` — deterministic engine, adapter, SDK, server, and workbench coverage.
 
 ## Local development
 
@@ -37,9 +38,10 @@ npm run dev
 npm run typecheck
 npm test
 npm run build
+npm run server   # builds and runs shared backend + dist/ on http://localhost:8787
 ```
 
-See the [Evidence Pack](EVIDENCE_PACK.md) for implementation and verification evidence, and the [Data Flow Diagram](docs/data-flow.svg) for the high-level runtime architecture.
+See the [Evidence Pack](EVIDENCE_PACK.md) for implementation and verification evidence, and the [Architecture Diagram](docs/architecture.svg) for the full-stack 3-visitor data flow.
 
 ## License
 

@@ -30,9 +30,21 @@ describe("genetic arm evolution", () => {
     const duplicate = evolveVariantGeneration({ ast, arms: withDuplicate, policy: createInitialPolicyState(withDuplicate.map(a => a.id)), environment, random: random(0.37), now: () => 124 });
     expect(duplicate.admitted).toBe(false);
     const policy = createInitialPolicyState(arms.map(a => a.id));
-    (policy.globalPriors as Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>)[arms[1].id] = { armId: arms[1].id, alpha: 1, beta: 6, updatedAt: 0 };
+    (policy.globalPriors as Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>)[arms[1].id] = { armId: arms[1].id, alpha: 1, beta: 31, updatedAt: 0 };
     const pruned = evolveVariantGeneration({ ast, arms, policy, environment, maxPoolSize: arms.length, random: random(0.25), now: () => 125 });
     expect(pruned.prunedArmIds).toContain(arms[1].id);
     expect(pruned.prunedArmIds).not.toContain(arms[0].id);
+  });
+  it.each([4, 29])("does not prune an arm with %i pulls", pulls => {
+    const pool = [...arms]; const policy = createInitialPolicyState(pool.map(arm => arm.id));
+    (policy.globalPriors as Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>)[pool[1].id] = { armId: pool[1].id, alpha: 1, beta: pulls + 1, updatedAt: 0 };
+    const result = evolveVariantGeneration({ ast, arms: pool, policy, environment, maxPoolSize: pool.length, random: random(0.27), now: () => 130 });
+    expect(result.prunedArmIds).toEqual([]);
+  });
+  it("can prune the weakest arm once it reaches 30 pulls", () => {
+    const policy = createInitialPolicyState(arms.map(arm => arm.id));
+    (policy.globalPriors as Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>)[arms[1].id] = { armId: arms[1].id, alpha: 1, beta: 31, updatedAt: 0 };
+    const result = evolveVariantGeneration({ ast, arms, policy, environment, maxPoolSize: arms.length, random: random(0.27), now: () => 131 });
+    expect(result.prunedArmIds).toContain(arms[1].id);
   });
 });

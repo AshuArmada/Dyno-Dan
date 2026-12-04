@@ -14,6 +14,7 @@ const palettes: readonly ThemePalette[] = [
 const layouts = ["split-hero", "compact-stack", "two-col-fast", "parallax-showcase"] as const;
 const ctas = ["hero", "sticky-bottom", "full-width-fast"] as const;
 const densities = ["compact", "comfortable", "spacious"] as const;
+const MIN_PULLS_BEFORE_PRUNE = 30;
 const choose = <T,>(items: readonly T[], random: () => number): T | undefined => items.length ? items[Math.min(items.length - 1, Math.floor(Math.max(0, Math.min(0.999999999, random())) * items.length))] : undefined;
 const posteriorMean = (arm: MutationVariantArm, policy: BanditPolicyState, contextKey: string): number => { const p = policy.contextPosteriors[contextKey]?.[arm.id] ?? policy.globalPriors[arm.id]; return p ? p.alpha / (p.alpha + p.beta) : 0.5; };
 function structuralKey(arm: MutationVariantArm): string { return JSON.stringify({ layoutMode: arm.layoutMode, sectionOrder: arm.sectionOrder, collapsedIds: [...arm.collapsedIds].sort(), ctaPlacement: arm.ctaPlacement, themePalette: arm.themePalette, density: arm.density, motionTier: arm.motionTier, copyOverrides: arm.copyOverrides ?? {} }); }
@@ -51,7 +52,7 @@ export function evolveVariantGeneration(input: EvolutionInput): EvolutionResult 
   const admitted = verification.accepted && !duplicate && genes.length >= 2;
   const maxPoolSize = input.maxPoolSize ?? 8; const prunedArmIds: string[] = [];
   if (input.arms.length >= maxPoolSize) {
-    const weakest = input.arms.map((arm, index) => ({ arm, index, posterior: input.policy.contextPosteriors[contextKey]?.[arm.id] ?? input.policy.globalPriors[arm.id] })).filter(item => item.index > 0 && item.posterior && item.posterior.alpha + item.posterior.beta - 2 > 3).sort((a, b) => posteriorMean(a.arm, input.policy, contextKey) - posteriorMean(b.arm, input.policy, contextKey) || a.index - b.index)[0];
+    const weakest = input.arms.map((arm, index) => ({ arm, index, posterior: input.policy.contextPosteriors[contextKey]?.[arm.id] ?? input.policy.globalPriors[arm.id] })).filter(item => item.index > 0 && item.posterior && item.posterior.alpha + item.posterior.beta - 2 >= MIN_PULLS_BEFORE_PRUNE).sort((a, b) => posteriorMean(a.arm, input.policy, contextKey) - posteriorMean(b.arm, input.policy, contextKey) || a.index - b.index)[0];
     if (weakest) prunedArmIds.push(weakest.arm.id);
   }
   return { childArm: proposed, parentArmId: safeParent.id, mutatedGenes: genes, verification, admitted, prunedArmIds };
