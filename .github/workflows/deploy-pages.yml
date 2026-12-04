@@ -25,8 +25,8 @@ jobs:
         run: npm ci
       - name: Test
         run: npm test
-      - name: Build
-        run: npm run build
+      - name: Build workbench and SDK
+        run: npm run build && npm run build:sdk
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact

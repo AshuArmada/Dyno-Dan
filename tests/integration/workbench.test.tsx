@@ -13,6 +13,10 @@ describe("v2 live workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: /Motion & Parallax Studio/ })); await waitFor(() => expect(screen.getByText("Kinetix 3D & Parallax Studio")).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText("reducedMotionPref"), { target: { value: "true" } });
     expect(container.querySelector('[data-dyno-motion="full-parallax"]')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /User A/ }));
+    expect(container.querySelector('[data-dyno-region-event]')?.getAttribute("data-dyno-region-event")).toMatch(/^ru-/);
+    fireEvent.click(screen.getByRole("button", { name: /User B/ }));
+    expect(container.querySelector('[data-dyno-region-event]')?.getAttribute("data-dyno-region-event")).toMatch(/^in-/);
     const locked = lockedBefore(); expect(locked).not.toBeNull();
     for (const name of ["User A", "User B", "User C"]) fireEvent.click(screen.getByRole("button", { name: new RegExp(name) }));
     expect(lockedBefore()).toBe(locked);
@@ -46,10 +50,10 @@ describe("v2 live workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "Control Page" }));
     expect(screen.getByText(/Persisted ·/)).toBeInTheDocument();
     const beforeVersion = JSON.parse(localStorage.getItem("dyno-dan-site:cloud-saas") ?? "{}").policy.version;
-    expect(sessionStorage.getItem("dyno-dan-selection")).not.toBeNull();
+    expect(sessionStorage.getItem("dyno-dan-selection:cloud-saas")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Reset Policy" }));
     expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBeNull();
-    const resetSelection = JSON.parse(sessionStorage.getItem("dyno-dan-selection") ?? "{}");
+    const resetSelection = JSON.parse(sessionStorage.getItem("dyno-dan-selection:cloud-saas") ?? "{}");
     expect(resetSelection.policyVersion).toBe(beforeVersion + 1);
     expect(resetSelection.rewarded).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Live Workbench" }));
@@ -62,19 +66,30 @@ describe("v2 live workbench", () => {
     const afterFirst = localStorage.getItem("dyno-dan-site:cloud-saas"); expect(afterFirst).not.toBeNull();
     fireEvent.click(cta!);
     expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBe(afterFirst);
-    expect(JSON.parse(sessionStorage.getItem("dyno-dan-selection") ?? "{}").rewarded).toBe(true);
+    expect(JSON.parse(sessionStorage.getItem("dyno-dan-selection:cloud-saas") ?? "{}").rewarded).toBe(true);
+  });
+  it("deduplicates repeated simulated bounces", () => {
+    render(<App />);
+    const bounce = screen.getByRole("button", { name: "Simulate Bounce (0)" });
+    fireEvent.click(bounce);
+    const afterFirst = localStorage.getItem("dyno-dan-site:cloud-saas");
+    fireEvent.click(bounce);
+    expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBe(afterFirst);
+    const policy = JSON.parse(afterFirst ?? "{}").policy;
+    const selection = JSON.parse(sessionStorage.getItem("dyno-dan-selection:cloud-saas") ?? "{}");
+    expect(policy.contextPosteriors[selection.contextKey][selection.armId].beta).toBe(2);
   });
   it("upgrades a pagehide bounce after remount when the same visitor clicks", async () => {
     const first = render(<App />);
-    await waitFor(() => expect(sessionStorage.getItem("dyno-dan-selection")).not.toBeNull());
+    await waitFor(() => expect(sessionStorage.getItem("dyno-dan-selection:cloud-saas")).not.toBeNull());
     window.dispatchEvent(new Event("pagehide"));
-    await waitFor(() => expect(JSON.parse(sessionStorage.getItem("dyno-dan-selection") ?? "{}").rewardState).toBe("bounced"));
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem("dyno-dan-selection:cloud-saas") ?? "{}").rewardState).toBe("bounced"));
     first.unmount();
     const second = render(<App />);
     const cta = await screen.findByRole("button", { name: /start free|start your experiment/i });
     fireEvent.click(cta);
-    await waitFor(() => expect(JSON.parse(sessionStorage.getItem("dyno-dan-selection") ?? "{}").rewardState).toBe("converted"));
-    const selection = JSON.parse(sessionStorage.getItem("dyno-dan-selection") ?? "{}");
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem("dyno-dan-selection:cloud-saas") ?? "{}").rewardState).toBe("converted"));
+    const selection = JSON.parse(sessionStorage.getItem("dyno-dan-selection:cloud-saas") ?? "{}");
     const stored = JSON.parse(localStorage.getItem("dyno-dan-site:cloud-saas") ?? "{}");
     expect(stored.policy.contextPosteriors[selection.contextKey][selection.armId]).toMatchObject({ alpha: 2, beta: 1 });
     second.unmount();
@@ -83,7 +98,7 @@ describe("v2 live workbench", () => {
     render(<App />);
     const before = localStorage.getItem("dyno-dan-site:cloud-saas");
     fireEvent.click(screen.getByRole("button", { name: "Simulate 50 Visitors" }));
-    expect(screen.getByText(/Sandbox · 50 visitors/)).toBeInTheDocument();
+    expect(screen.getByText(/SYNTHETIC BENCHMARK SANDBOX · 50 visitors/)).toBeInTheDocument();
     expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBe(before);
   });
 });

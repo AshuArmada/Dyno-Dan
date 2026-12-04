@@ -130,7 +130,7 @@
   <text class="txt-b" x="312" y="270">SPLIT: B has sticky arm → jump to 3</text>
 
   <rect class="box" x="298" y="308" width="310" height="142" rx="10"/>
-  <text class="h2" x="312" y="332">2. Brain 2: Bandit Select (A &amp; C)</text>
+  <text class="h2" x="312" y="332">2. Verification Gate → Bandit Select</text>
   <text class="code-b" x="312" y="352">selectVariantForContext() (bandit.ts)</text>
   <text class="txt" x="312" y="372">Reads verified arms &amp; policy from</text>
   <text class="txt" x="312" y="390">localStorage (C sees A+B α/β counts).</text>
@@ -138,9 +138,10 @@
   <text class="code" x="312" y="428">via writeStickySelection().</text>
 
   <rect class="box-gate" x="298" y="474" width="310" height="150" rx="10"/>
-  <text class="h2" x="312" y="498">3. REJOIN · Verification Gate</text>
+  <text class="h2" x="312" y="498">3. Gate before active selection</text>
   <text class="code" x="312" y="518">verifyCandidateArm() (verification.ts)</text>
   <text class="txt" x="312" y="538">A, B (sticky), and C rejoin here:</text>
+  <text class="code-w" x="312" y="556">signed sessionToken per site/session</text>
   <text class="txt" x="312" y="556">• AST, CTA visible, WCAG ≥ 4.5:1</text>
   <text class="txt" x="312" y="574">• Safe links &amp; reduced-motion rules</text>
   <text class="txt" x="312" y="592">• resolveEffectiveMotionTier() clamps</text>

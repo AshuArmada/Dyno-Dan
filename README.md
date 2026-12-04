@@ -41,6 +41,19 @@ npm run build
 npm run server   # builds and runs shared backend + dist/ on http://localhost:8787
 ```
 
+### Shared deployment and regional presets
+
+The Node policy server accepts `DYNO_ADMIN_SECRET` for administrative reset/admission, `DYNO_TOKEN_SECRET` for signed session tokens, `DYNO_ALLOWED_ORIGINS` for CORS, `DYNO_TRUST_PROXY` and `DYNO_TRUSTED_HOPS` for proxy-aware rate limiting, and `DYNO_SITES_FILE` for validated custom site definitions. Regional presets are illustrative calendar labels only; they are resolved in the visitor's browser timezone and are never a claim about a visitor's identity or culture.
+
+Build and run the container with:
+
+```bash
+docker build -t dyno-dan .
+docker run --rm -p 8787:8787 -e DYNO_TOKEN_SECRET=change-me -e DYNO_ADMIN_SECRET=change-me dyno-dan
+```
+
+GitHub Pages can host the workbench and generated drop-in SDK, but cannot provide the shared reward API; configure an external Node server for `/api/policy` and `/api/reward`, or use the SDK's local fallback.
+
 See the [Evidence Pack](EVIDENCE_PACK.md) for implementation and verification evidence, and the [Architecture Diagram](docs/architecture.svg) for the full-stack 3-visitor data flow.
 
 ## License

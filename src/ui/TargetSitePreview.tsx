@@ -1,20 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { BanditContext, MutationVariantArm, TargetSiteAST } from "../engine";
+import { compileMutatedAST, resolveRegionalEvent, type BanditContext, type MutationVariantArm, type TargetSiteAST } from "../engine";
 import { createDynoSDK, type SDKLifecycleEvent } from "../sdk";
 
-interface Props { ast: TargetSiteAST; arm: MutationVariantArm; context: BanditContext; onReward: (reward: 0 | 1) => void; onSDKEvent?: (event: SDKLifecycleEvent) => void; }
+interface Props { ast: TargetSiteAST; arm: MutationVariantArm; context: BanditContext; onReward: (reward: 0 | 1) => void; onSDKEvent?: (event: SDKLifecycleEvent) => void; surgeMode?: boolean; timeZone?: string; }
 
-export default function TargetSitePreview({ ast, arm, context, onReward, onSDKEvent }: Props) {
+export default function TargetSitePreview({ ast, arm, context, onReward, onSDKEvent, surgeMode = false, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [feedback, setFeedback] = useState("");
-  const ordered = useMemo(() => {
-    const order = new Map(arm.sectionOrder.map((id, index) => [id, index]));
-    return [...ast.sections].sort((a, b) => (order.get(a.id) ?? a.order) - (order.get(b.id) ?? b.order));
-  }, [ast, arm]);
+  const environment = useMemo(() => ({ context, prefersReducedMotion: context.reducedMotionPref, performanceTier: "standard" as const, surgeMode, localTimeZone: timeZone }), [context, surgeMode, timeZone]);
+  const compiled = useMemo(() => compileMutatedAST(ast, arm, environment), [ast, arm, environment]);
+  const regionalEvent = useMemo(() => resolveRegionalEvent(context.region, Date.now(), timeZone), [context.region, timeZone]);
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const environment = { context, prefersReducedMotion: context.reducedMotionPref, performanceTier: "standard" as const, surgeMode: false };
     const sdk = createDynoSDK({ root, ast, environment, onEvent: onSDKEvent });
     sdk.applyVariant(arm);
     sdk.startTracking();
@@ -24,7 +22,8 @@ export default function TargetSitePreview({ ast, arm, context, onReward, onSDKEv
   return <section className="preview-shell">
     <div className="preview-topline"><div><span className="eyebrow">LIVE TARGET PREVIEW</span><h2>{ast.title}</h2></div><span className="arm-badge">{arm.id}</span></div>
     <div ref={rootRef} className={`site-preview density-${arm.density} layout-${arm.layoutMode}`}>
-      {ordered.map(section => {
+      {regionalEvent && <div className="regional-event-banner" data-dyno-region-event={regionalEvent.id}><span className="regional-badge">REGIONAL PRESET · ILLUSTRATIVE</span><strong>{regionalEvent.name}</strong><span>shown in {timeZone}</span></div>}
+      {compiled.sections.map(section => {
         const collapsed = arm.collapsedIds.includes(section.id);
         const heading = arm.copyOverrides?.[`${section.id}.heading`] ?? section.heading;
         const text = arm.copyOverrides?.[`${section.id}.text`] ?? section.text;

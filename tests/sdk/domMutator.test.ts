@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS } from "../../src/engine";
-import { applyVariantToDOM, createDynoSDK, createEngagementTracker, exportPolicyJSON, generateEmbedSnippet, restoreDOMState, savePersistedSiteState, loadPersistedSiteState, clearPersistedSiteState } from "../../src/sdk";
+import { applyVariantToDOM, createDynoSDK, createEngagementTracker, exportPolicyJSON, generateEmbedSnippet, restoreDOMState, savePersistedSiteState, bootDynoFromScript, loadPersistedSiteState, clearPersistedSiteState } from "../../src/sdk";
 import { createInitialPolicyState } from "../../src/engine";
 
 const ast = BUILTIN_TARGETS["motion-studio"];
@@ -103,4 +103,54 @@ describe("portable DOM SDK", () => {
     expect(sdk.applyVariant(arm).applied).toBe(true); sdk.startTracking(); host.querySelector("button[data-dyno-cta]")?.dispatchEvent(new MouseEvent("click", { bubbles: true })); sdk.stop(); unsubscribe();
     expect(events).toContain("variant-applied"); expect(events).toContain("sub:variant-applied"); expect(events).toContain("engagement"); expect(events).toContain("sdk-restored"); expect(sdk.getDiagnostics().eventCount).toBeGreaterThanOrEqual(3); host.remove();
   });
+  it("applies density, collapse, regional event, and copy overrides then fully restores DOM state", () => {
+    const host = root();
+    const target = host.querySelector<HTMLElement>('[data-dyno-section="studio-hero"]')!;
+    const heading = target.querySelector("h3") ?? target.appendChild(document.createElement("h3"));
+    heading.textContent = "Original heading";
+    const paragraph = target.appendChild(document.createElement("p")); paragraph.textContent = "Original text";
+    const candidate = { ...arm, collapsedIds: ["studio-hero"], copyOverrides: { "studio-hero.heading": "Revised heading", "studio-hero.text": "Revised text" } };
+    const envCopy = { ...env, allowCopyOverrides: true };
+    expect(applyVariantToDOM(host, candidate, ast, envCopy).applied).toBe(true);
+    expect(host.dataset.dynoDensity).toBe(candidate.density);
+    expect(target.dataset.dynoCollapsed).toBe("true");
+    expect(host.dataset.dynoRegionEvent).toMatch(/^us-/);
+    expect(heading.textContent).toBe("Revised heading"); expect(paragraph.textContent).toBe("Revised text");
+    restoreDOMState(host);
+    expect(host.hasAttribute("data-dyno-density")).toBe(false); expect(host.hasAttribute("data-dyno-region-event")).toBe(false);
+    expect(target.hasAttribute("data-dyno-collapsed")).toBe(false);
+    expect(heading.textContent).toBe("Original heading"); expect(paragraph.textContent).toBe("Original text");
+    host.remove();
+  });
+  it("orders preceding non-section siblings and ignores unrelated navigation and link clicks", () => {
+    const host = root(); const nav = document.createElement("nav"); const link = document.createElement("a"); link.href = "#elsewhere"; link.textContent = "Unrelated"; nav.append(link); host.prepend(nav);
+    expect(applyVariantToDOM(host, arm, ast, env).applied).toBe(true);
+    expect(nav.style.order).toBe("-1");
+    const tracker = createEngagementTracker(host); const events: string[] = []; tracker.subscribe(event => events.push(event.type)); tracker.start();
+    nav.click(); link.click(); expect(events).not.toContain("cta-click"); tracker.stop(); host.remove();
+  });
+  it("keeps session stickiness isolated by target site", async () => {
+    const { readStickySelection, writeStickySelection } = await import("../../src/sdk");
+    writeStickySelection({ armId: "saas", policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion" }, "cloud-saas");
+    expect(readStickySelection("cloud-saas")?.armId).toBe("saas"); expect(readStickySelection("online-store")).toBeUndefined();
+  });
+  it("boots from inferred DOM and sends a remote bounce upgraded by a CTA click", async () => {
+    const host = document.createElement("main"); const section = document.createElement("article"); section.dataset.dynoSection = "studio-hero";
+    const heading = document.createElement("h1"); heading.textContent = "Hero"; const cta = document.createElement("button"); cta.dataset.dynoCta = "true"; cta.textContent = "Go"; section.append(heading, cta); host.append(section); document.body.append(host);
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ accepted: true }), { status: 200 });
+      const state = createInitialPolicyState(["inferred-arm"], 1);
+      const inferredArm = { ...BUILTIN_ARM_CATALOG["motion-studio"][0], id: "inferred-arm" };
+      return new Response(JSON.stringify({ version: 1, siteId: "motion-studio", arms: [inferredArm], policy: state, evolvedCount: 0, updatedAt: 1, sessionId: "session-test", sessionToken: "token" }), { status: 200 });
+    });
+    const boot = bootDynoFromScript({ root: host, siteId: "motion-studio", fetch: fetchMock as typeof fetch, context: env.context });
+    await vi.waitFor(() => expect(boot.applied).toBe(true));
+    expect(boot.armId).toBe("inferred-arm");
+    window.dispatchEvent(new Event("pagehide")); cta.click();
+    await vi.waitFor(() => expect(fetchMock.mock.calls.filter(call => call[1]?.method === "POST")).toHaveLength(2));
+    const payloads = fetchMock.mock.calls.filter(call => call[1]?.method === "POST").map(call => JSON.parse(String(call[1]?.body)));
+    expect(payloads[0]).toMatchObject({ reward: 0 }); expect(payloads[1]).toMatchObject({ reward: 1, upgradeFromBounce: true });
+    boot.stop(); host.remove();
+  });
+
 });

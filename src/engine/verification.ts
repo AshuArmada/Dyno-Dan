@@ -5,7 +5,7 @@ import { isSafeHref, type SectionKind, type TargetSiteAST } from "./siteAst";
 
 export type VerificationCode = "invalid-ast" | "missing-primary-cta" | "unsafe-link" | "insufficient-contrast" | "reduced-motion-violation" | "performance-budget-exceeded" | "invalid-mutation-reference";
 export interface VerificationIssue { code: VerificationCode; message: string; sectionId?: string; armId?: string }
-export interface VerificationEnvironment { context: BanditContext; prefersReducedMotion: boolean; performanceTier: "standard" | "constrained"; surgeMode: boolean; allowCopyOverrides?: boolean }
+export interface VerificationEnvironment { context: BanditContext; prefersReducedMotion: boolean; performanceTier: "standard" | "constrained"; surgeMode: boolean; allowCopyOverrides?: boolean; localTimeZone?: string }
 export interface VerificationResult { accepted: boolean; issues: VerificationIssue[]; effectiveMotionTier?: MotionTier }
 export interface VerificationGate { verify(ast: TargetSiteAST, arm: MutationVariantArm, environment: VerificationEnvironment): VerificationResult }
 const kinds: SectionKind[] = ["hero", "features", "proof", "pricing", "gallery", "cta", "locked-scene"];

@@ -30,3 +30,5 @@ Before finishing any implementation stage, run:
 - `node ./node_modules/typescript/bin/tsc --noEmit`
 - `node ./node_modules/vitest/vitest.mjs run`
 - `node ./node_modules/vite/bin/vite.js build`
+
+Deployment additions: `npm run build:sdk` produces `dist/dyno-sdk.global.js`; the Node server signs per-site session tokens and reads the deployment settings documented in README.md. Regional event presets are illustrative and timezone-localized. GitHub Pages is a static fallback and does not host the shared reward API.
