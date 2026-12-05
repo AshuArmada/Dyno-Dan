@@ -52,12 +52,15 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 | **v2-14. Evidence Pack Sync** | Synchronized Evidence Pack and Stage 12/13 stage logs | `gpt-5.6-luna` | `low` | `workspace-write` | `01a2433c-5063-7142-a181-e4df3c0ca6ef` | `a98c90e` | — |
 | **v2-15a. Audit Hardening & Review** | SDK reload stickiness, same-origin CORS, listener cleanup, bucket pruning, Docker permissions, resetSite, and `codex exec review` | `gpt-6-luna` | `high` | `workspace-write` + `review` | `01a243b7-0dc2-70a3-a3ed-d51b575354dd` / `01a243bb-c798-7d30-b9bd-f09c52e4bcc0` | — | [v2-stage-15-audit-fixes.md](evidence/stages/v2-stage-15-audit-fixes.md) |
 | **v2-15b. Review P2 Fixes** | Sticky token expiry renewal, injected-clock token verification, and regression tests | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a243bd-999c-7423-9ad8-33e47733db35` | `0ca44af` | [v2-stage-15-audit-fixes.md](evidence/stages/v2-stage-15-audit-fixes.md) |
+| **v2-16. Stage 15 Evidence Sync** | Synchronized Evidence Pack with Stage 15 audit and review records | `gpt-5.6-luna` | `low` | `workspace-write` | `01a243c2-9526-7f40-a8d6-6c1c9623b51f` | `377691c` | — |
+| **v2-17a. Multi-Provider Brain 1 & Review** | Configurable Gemini/OpenAI/Anthropic/OpenRouter/Groq/Ollama/custom Brain 1 providers, UI selector, and `codex exec review` | `gpt-6-luna` | `high` | `workspace-write` + `review` | `01a243c9-8a7d-7030-8a03-4b13639673b8` / `01a243cf-f5fb-7540-9efe-5ab275a733ce` | — | [v2-stage-17-llm-providers.md](evidence/stages/v2-stage-17-llm-providers.md) |
+| **v2-17b. Provider Key Isolation Fix** | Clear in-memory `apiKey` on provider switch and verify UI isolation | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a243d1-2606-7c42-adb5-8eea48ef6ead` | `21f2e48` | [v2-stage-17-llm-providers.md](evidence/stages/v2-stage-17-llm-providers.md) |
 
 ### Why This Model & Reasoning-Effort Discipline Matters
 - **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
 - **`gpt-5.6-luna` (`medium`):** Used for interface-bound SDK/UI implementation (`v2-3`, `v2-4`), initial test generation (`v2-5`), and targeted review-finding fixes (`v2-6b`).
 - **`gpt-5.6-luna` (`low`):** Used strictly for bounded, deterministic tasks: test-selector alignment (`v2-5`) and documentation updates (`v2-7`).
-- **Stage 16 docs sync (`gpt-5.6-luna`, `low`, Thread `01a243c2-9526-7f40-a8d6-6c1c9623b51f`):** Updated `EVIDENCE_PACK.md` and the Stage 15 records.
+- **Stage 18 docs sync (`gpt-5.6-luna`, `low`, Thread `01a243d2-d739-7aa1-bf44-0caf7bc395eb`):** Updated `EVIDENCE_PACK.md` and the Stage 17 records.
 
 ---
 
@@ -72,13 +75,14 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
   4. **[P2] `src/engine/mutator.ts` & `diff.ts`:** Compiled AST omitted `collapsed` state, hiding collapsed sections from structural diffs.
 - **Independent Review Impact (`v2-13a` → `v2-13b`):** `codex exec review` ([report](evidence/logs/v2-stage-13-review-report.md)) caught 2 `[P2]` defects: configurable absolute deployment URLs in `src/sdk/exporter.ts`, and the ignored documented `DYNO_TOKEN_SECRET` environment variable in `server/index.ts`.
 - **Independent Review Impact (`v2-15`):** `codex exec review` ([report](evidence/logs/v2-stage-15-review-report.md)) caught 2 `[P2]` defects: expired sticky token renewal in `src/sdk/exporter.ts`, and injected-clock token verification in `server/index.ts`.
+- **Independent Review Impact (`v2-17`):** `codex exec review` ([report](evidence/logs/v2-stage-17-review-report.md)) caught cross-provider API key retention on preset switches in `src/ui/IntelligenceInspector.tsx`.
 
 ---
 
 ## 4. Verified Engineering Results (After Final Edits)
 
 - **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` → **exit `0`** (covering `src/` and `tests/`).
-- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **11 test files passed (11), 76 tests passed (76)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `verification.test.ts`: 6, `siteAst.test.ts`: 4, `evolution.test.ts`: 7, `regionalEvents.test.ts`: 2, `llmStrategist.test.ts`: 4, `bandit.test.ts`: 10, `policyStore.test.ts`: 13, `domMutator.test.ts`: 16, `workbench.test.tsx`: 7).
-- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **51 modules transformed, built in `1.01s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
+- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **11 test files passed (11), 82 tests passed (82)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `verification.test.ts`: 6, `siteAst.test.ts`: 4, `evolution.test.ts`: 7, `regionalEvents.test.ts`: 2, `llmStrategist.test.ts`: 9, `bandit.test.ts`: 10, `policyStore.test.ts`: 13, `domMutator.test.ts`: 16, `workbench.test.tsx`: 8).
+- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **51 modules transformed, built in `1.12s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
 - **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`53.1kb`).
 - **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`43.2kb`).
