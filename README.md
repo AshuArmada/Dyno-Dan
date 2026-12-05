@@ -9,7 +9,7 @@ Unsafe experimentation can hide the primary CTA, break accessibility, destroy st
 ## Two-Brain architecture
 
 - **Brain 2 — real-time selection:** a sub-2 ms contextual Thompson Sampling bandit chooses among verified arms using anonymous, bucketed context. It supports session stickiness, posterior updates, hourly/exponential decay, safe global priors, and deterministic injected clocks/PRNGs.
-- **Brain 1 — async strategy:** an LLM Mutation Strategist proposes plans outside the real-time path. It supports an optional BYO OpenAI-compatible or Ollama endpoint, plus a zero-key deterministic fallback. Every response is validated, compiled, and sent through the Verification Gate before admission.
+- **Brain 1 — async strategy:** an LLM Mutation Strategist proposes plans outside the real-time path. It supports configurable OpenAI, Google Gemini, Anthropic Claude, OpenRouter, Groq, Ollama, and custom OpenAI-compatible providers, plus a zero-key deterministic fallback. API keys stay strictly in memory. Every response is validated, compiled, and sent through the Verification Gate before admission.
 
 ## Universal targets and motion safety
 

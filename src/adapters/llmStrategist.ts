@@ -1,11 +1,102 @@
 import type { BanditPolicyState, MutationVariantArm, TargetSiteAST, VerificationEnvironment, VerificationIssue } from "../engine";
-import { verifyCandidateArm } from "../engine";
-import { isValidMutationArmShape, resolveRegionalEvent } from "../engine";
-export interface LLMConfig { endpointUrl: string; model: string; apiKey?: string }
+import { verifyCandidateArm, isValidMutationArmShape, resolveRegionalEvent } from "../engine";
+
+export type LLMProviderId = "gemini" | "openai" | "anthropic" | "ollama" | "openrouter" | "groq" | "custom";
+export interface LLMProviderPreset { id: LLMProviderId; label: string; defaultEndpointUrl: string; defaultModel: string; requiresApiKey: boolean }
+export const LLM_PROVIDER_PRESETS: readonly LLMProviderPreset[] = [
+  { id: "openai", label: "OpenAI", defaultEndpointUrl: "https://api.openai.com/v1/chat/completions", defaultModel: "gpt-4o-mini", requiresApiKey: true },
+  { id: "gemini", label: "Google Gemini", defaultEndpointUrl: "https://generativelanguage.googleapis.com/v1beta", defaultModel: "gemini-2.5-flash", requiresApiKey: true },
+  { id: "anthropic", label: "Anthropic Claude", defaultEndpointUrl: "https://api.anthropic.com/v1/messages", defaultModel: "claude-sonnet-4-20250514", requiresApiKey: true },
+  { id: "openrouter", label: "OpenRouter", defaultEndpointUrl: "https://openrouter.ai/api/v1/chat/completions", defaultModel: "openai/gpt-4o-mini", requiresApiKey: true },
+  { id: "groq", label: "Groq", defaultEndpointUrl: "https://api.groq.com/openai/v1/chat/completions", defaultModel: "llama-3.3-70b-versatile", requiresApiKey: true },
+  { id: "ollama", label: "Ollama (Local)", defaultEndpointUrl: "http://localhost:11434/v1/chat/completions", defaultModel: "llama3.2", requiresApiKey: false },
+  { id: "custom", label: "Custom OpenAI-Compatible", defaultEndpointUrl: "", defaultModel: "", requiresApiKey: true },
+];
+export interface LLMConfig { provider?: LLMProviderId; endpointUrl?: string; model?: string; apiKey?: string }
 export interface StrategistInput { ast: TargetSiteAST; policy: BanditPolicyState; existingArms: MutationVariantArm[]; environment: VerificationEnvironment; llmConfig?: LLMConfig }
 export interface RejectedCandidate { candidate: unknown; issues: VerificationIssue[] }
-export interface StrategistResult { insight: string; acceptedArms: MutationVariantArm[]; rejectedCandidates: RejectedCandidate[]; mode: "endpoint" | "fallback" }
-function gateCandidates(ast: TargetSiteAST, candidates: unknown[], environment: VerificationEnvironment): Pick<StrategistResult, "acceptedArms" | "rejectedCandidates"> { const acceptedArms: MutationVariantArm[] = []; const rejectedCandidates: RejectedCandidate[] = []; for (const candidate of candidates) { if (!isValidMutationArmShape(candidate)) { rejectedCandidates.push({ candidate, issues: [{ code: "invalid-mutation-reference", message: "Strategist output is not a valid mutation arm." }] }); continue; } const result = verifyCandidateArm(ast, candidate, environment); if (result.accepted) acceptedArms.push(candidate); else rejectedCandidates.push({ candidate, issues: result.issues }); } return { acceptedArms, rejectedCandidates }; }
-function makeFallback(input: StrategistInput, now = Date.now()): { insight: string; candidates: MutationVariantArm[] } { const { ast, policy, existingArms, environment } = input; const used = new Set(existingArms.map(arm => arm.id)); const base = existingArms[0]; const sectionOrder = ast.sections.map(section => section.id); const locked = (id: string) => { const section = ast.sections.find(item => item.id === id); return section?.locked || section?.kind === "locked-scene"; }; const lowSignal = Object.values(policy.contextPosteriors).flatMap(posteriors => Object.values(posteriors)).some(posterior => posterior.beta > posterior.alpha * 1.5); const constrained = environment.context.device === "mobile" || environment.context.network === "slow" || environment.performanceTier === "constrained"; const returning = environment.context.visitorType === "returning"; const palette = base?.themePalette ?? { background: "#ffffff", foreground: "#172033", accent: "#2563eb", ctaBackground: "#173b82", ctaForeground: "#ffffff" }; const first: MutationVariantArm = { id: used.has("strategist-fast-path") ? "strategist-fast-path-2" : "strategist-fast-path", layoutMode: constrained ? "compact-stack" : "two-col-fast", sectionOrder, collapsedIds: [], ctaPlacement: constrained ? "sticky-bottom" : returning ? "full-width-fast" : "hero", themePalette: palette, density: constrained ? "compact" : "comfortable", motionTier: "static-lite" }; const candidates = [first]; if (!constrained && !environment.prefersReducedMotion && !environment.context.reducedMotionPref) { const movable = sectionOrder.filter(id => !locked(id)); const proofFirst = [...sectionOrder]; const proofId = proofFirst.find(id => ast.sections.find(section => section.id === id)?.kind === "proof"); if (proofId) { const slots = proofFirst.map((id, index) => ({ id, index })).filter(item => !locked(item.id)).map(item => item.index); const ordered = [...movable].filter(id => id === proofId).concat(movable.filter(id => id !== proofId)); slots.forEach((slot, index) => { proofFirst[slot] = ordered[index]; }); } candidates.push({ ...first, id: used.has("strategist-proof-first") ? "strategist-proof-first-2" : "strategist-proof-first", layoutMode: "split-hero", ctaPlacement: "hero", density: "spacious", sectionOrder: proofFirst }); } const event = resolveRegionalEvent(environment.context.region, now); const insight = `${constrained ? "Mobile or slow-network contexts favor a compact, static path with a persistent primary CTA." : lowSignal ? "A deterministic test will explore a clearer proof order and faster CTA path." : "A deterministic baseline test will compare a faster CTA path with a proof-led presentation."}${event ? ` Illustrative ${event.name} visual preset is available for ${event.region}.` : ""}`; return { insight, candidates }; }
-async function requestEndpoint(input: StrategistInput): Promise<{ insight: string; candidates: unknown[] } | undefined> { const config = input.llmConfig; if (!config?.endpointUrl || (!config.apiKey && !/localhost|127\.0\.0\.1/i.test(config.endpointUrl))) return undefined; const controller = new AbortController(); const timeout = globalThis.setTimeout(() => controller.abort(), 8000); const prompt = { ast: input.ast, policy: input.policy, existingArms: input.existingArms, environment: input.environment, output: "Return only JSON: { insight: string, candidates: MutationVariantArm[] }." }; try { const response = await fetch(config.endpointUrl, { method: "POST", headers: { "Content-Type": "application/json", ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) }, body: JSON.stringify({ model: config.model, messages: [{ role: "system", content: "You are a guarded UX mutation strategist. Return strict JSON only." }, { role: "user", content: JSON.stringify(prompt) }], temperature: 0 }), signal: controller.signal }); if (!response.ok) return undefined; const body: unknown = await response.json(); const content = (body as { choices?: Array<{ message?: { content?: unknown } }> }).choices?.[0]?.message?.content; if (typeof content !== "string") return undefined; const parsed: unknown = JSON.parse(content); if (!parsed || typeof parsed !== "object" || typeof (parsed as { insight?: unknown }).insight !== "string" || !Array.isArray((parsed as { candidates?: unknown }).candidates)) return undefined; return { insight: (parsed as { insight: string }).insight, candidates: (parsed as { candidates: unknown[] }).candidates }; } catch { return undefined; } finally { globalThis.clearTimeout(timeout); } }
-export async function proposeMutationVariants(input: StrategistInput & { now?: number }): Promise<StrategistResult> { const endpoint = await requestEndpoint(input); const proposal = endpoint ?? makeFallback(input, input.now); return { insight: proposal.insight, ...gateCandidates(input.ast, proposal.candidates, input.environment), mode: endpoint ? "endpoint" : "fallback" }; }
+export interface StrategistResult { insight: string; acceptedArms: MutationVariantArm[]; rejectedCandidates: RejectedCandidate[]; mode: "endpoint" | "fallback"; provider?: LLMProviderId }
+
+const SYSTEM_PROMPT = "You are a guarded UX mutation strategist. Return strict JSON only.";
+const presetFor = (id: LLMProviderId) => LLM_PROVIDER_PRESETS.find(preset => preset.id === id)!;
+function gateCandidates(ast: TargetSiteAST, candidates: unknown[], environment: VerificationEnvironment): Pick<StrategistResult, "acceptedArms" | "rejectedCandidates"> {
+  const acceptedArms: MutationVariantArm[] = []; const rejectedCandidates: RejectedCandidate[] = [];
+  for (const candidate of candidates) {
+    if (!isValidMutationArmShape(candidate)) { rejectedCandidates.push({ candidate, issues: [{ code: "invalid-mutation-reference", message: "Strategist output is not a valid mutation arm." }] }); continue; }
+    const result = verifyCandidateArm(ast, candidate, environment);
+    if (result.accepted) acceptedArms.push(candidate); else rejectedCandidates.push({ candidate, issues: result.issues });
+  }
+  return { acceptedArms, rejectedCandidates };
+}
+function makeFallback(input: StrategistInput, now = Date.now()): { insight: string; candidates: MutationVariantArm[] } {
+  const { ast, policy, existingArms, environment } = input; const used = new Set(existingArms.map(arm => arm.id)); const base = existingArms[0]; const sectionOrder = ast.sections.map(section => section.id);
+  const locked = (id: string) => { const section = ast.sections.find(item => item.id === id); return section?.locked || section?.kind === "locked-scene"; };
+  const lowSignal = Object.values(policy.contextPosteriors).flatMap(posteriors => Object.values(posteriors)).some(posterior => posterior.beta > posterior.alpha * 1.5);
+  const constrained = environment.context.device === "mobile" || environment.context.network === "slow" || environment.performanceTier === "constrained"; const returning = environment.context.visitorType === "returning";
+  const palette = base?.themePalette ?? { background: "#ffffff", foreground: "#172033", accent: "#2563eb", ctaBackground: "#173b82", ctaForeground: "#ffffff" };
+  const first: MutationVariantArm = { id: used.has("strategist-fast-path") ? "strategist-fast-path-2" : "strategist-fast-path", layoutMode: constrained ? "compact-stack" : "two-col-fast", sectionOrder, collapsedIds: [], ctaPlacement: constrained ? "sticky-bottom" : returning ? "full-width-fast" : "hero", themePalette: palette, density: constrained ? "compact" : "comfortable", motionTier: "static-lite" };
+  const candidates = [first];
+  if (!constrained && !environment.prefersReducedMotion && !environment.context.reducedMotionPref) {
+    const movable = sectionOrder.filter(id => !locked(id)); const proofFirst = [...sectionOrder]; const proofId = proofFirst.find(id => ast.sections.find(section => section.id === id)?.kind === "proof");
+    if (proofId) { const slots = proofFirst.map((id, index) => ({ id, index })).filter(item => !locked(item.id)).map(item => item.index); const ordered = [...movable].filter(id => id === proofId).concat(movable.filter(id => id !== proofId)); slots.forEach((slot, index) => { proofFirst[slot] = ordered[index]; }); }
+    candidates.push({ ...first, id: used.has("strategist-proof-first") ? "strategist-proof-first-2" : "strategist-proof-first", layoutMode: "split-hero", ctaPlacement: "hero", density: "spacious", sectionOrder: proofFirst });
+  }
+  const event = resolveRegionalEvent(environment.context.region, now);
+  const insight = `${constrained ? "Mobile or slow-network contexts favor a compact, static path with a persistent primary CTA." : lowSignal ? "A deterministic test will explore a clearer proof order and faster CTA path." : "A deterministic baseline test will compare a faster CTA path with a proof-led presentation."}${event ? ` Illustrative ${event.name} visual preset is available for ${event.region}.` : ""}`;
+  return { insight, candidates };
+}
+
+interface ProviderRequest { url: string; init: RequestInit; extract: (body: unknown) => unknown }
+function objectValue(value: unknown): Record<string, unknown> { return value && typeof value === "object" ? value as Record<string, unknown> : {}; }
+function parseProposal(content: unknown): { insight: string; candidates: unknown[] } | undefined {
+  if (typeof content !== "string") return undefined;
+  const cleaned = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  try {
+    const parsed: unknown = JSON.parse(cleaned); const record = objectValue(parsed);
+    if (typeof record.insight !== "string" || !Array.isArray(record.candidates)) return undefined;
+    return { insight: record.insight, candidates: record.candidates };
+  } catch { return undefined; }
+}
+function buildProviderRequest(provider: LLMProviderId, url: string, model: string, apiKey: string | undefined, systemPrompt: string, userPrompt: string): ProviderRequest {
+  const jsonHeaders = { "Content-Type": "application/json" };
+  if (provider === "gemini") {
+    const endpoint = /:(?:generateContent|streamGenerateContent)$/.test(url) ? url : `${url.replace(/\/+$/, "")}/models/${encodeURIComponent(model)}:generateContent`;
+    return { url: endpoint, init: { method: "POST", headers: { ...jsonHeaders, ...(apiKey ? { "x-goog-api-key": apiKey } : {}) }, body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt }] }, contents: [{ role: "user", parts: [{ text: userPrompt }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } }) }, extract: body => { const candidate = objectValue(objectValue(body).candidates instanceof Array ? (objectValue(body).candidates as unknown[])[0] : undefined); const content = objectValue(candidate.content); return Array.isArray(content.parts) ? content.parts.map(part => objectValue(part).text ?? "").join("") : undefined; } };
+  }
+  if (provider === "anthropic") {
+    return { url, init: { method: "POST", headers: { ...jsonHeaders, ...(apiKey ? { "x-api-key": apiKey } : {}), "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" }, body: JSON.stringify({ model, max_tokens: 1500, temperature: 0, system: systemPrompt, messages: [{ role: "user", content: userPrompt }] }) }, extract: body => Array.isArray(objectValue(body).content) ? (objectValue(body).content as unknown[]).filter(block => objectValue(block).type === "text").map(block => objectValue(block).text ?? "").join("") : undefined };
+  }
+  return { url, init: { method: "POST", headers: { ...jsonHeaders, ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }, body: JSON.stringify({ model, messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }], temperature: 0 }) }, extract: body => { const choices = objectValue(body).choices; return Array.isArray(choices) ? objectValue(objectValue(choices[0]).message).content : undefined; } };
+}
+function resolveConfig(config?: LLMConfig): { provider: LLMProviderId; endpointUrl: string; model: string; apiKey?: string } | undefined {
+  if (!config) return undefined;
+  const provider = config.provider ?? "custom"; const preset = presetFor(provider);
+  const endpointUrl = config.endpointUrl === undefined ? preset.defaultEndpointUrl : config.endpointUrl.trim();
+  const model = config.model === undefined ? preset.defaultModel : config.model.trim();
+  if (!endpointUrl || !model) return undefined;
+  try { const parsed = new URL(endpointUrl); if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined; }
+  catch { return undefined; }
+  return { provider, endpointUrl, model, ...(config.apiKey ? { apiKey: config.apiKey } : {}) };
+}
+function isLocalEndpoint(endpointUrl: string): boolean {
+  const hostname = new URL(endpointUrl).hostname.toLowerCase();
+  return hostname === "localhost" || hostname === "localhost.test" || hostname.endsWith(".localhost") || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+async function requestEndpoint(input: StrategistInput): Promise<{ proposal: { insight: string; candidates: unknown[] }; provider: LLMProviderId } | undefined> {
+  const config = resolveConfig(input.llmConfig); if (!config) return undefined;
+  const preset = presetFor(config.provider); const local = isLocalEndpoint(config.endpointUrl);
+  if (preset.requiresApiKey && !config.apiKey && !local) return undefined;
+  const systemPrompt = SYSTEM_PROMPT;
+  const userPrompt = JSON.stringify({ ast: input.ast, policy: input.policy, existingArms: input.existingArms, environment: input.environment, output: "Return only JSON: { insight: string, candidates: MutationVariantArm[] }." });
+  const request = buildProviderRequest(config.provider, config.endpointUrl, config.model, config.apiKey, systemPrompt, userPrompt);
+  const controller = new AbortController(); const timeout = globalThis.setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(request.url, { ...request.init, signal: controller.signal }); if (!response.ok) return undefined;
+    const body: unknown = await response.json(); const proposal = parseProposal(request.extract(body));
+    return proposal ? { proposal, provider: config.provider } : undefined;
+  } catch { return undefined; } finally { globalThis.clearTimeout(timeout); }
+}
+export async function proposeMutationVariants(input: StrategistInput & { now?: number }): Promise<StrategistResult> {
+  const endpoint = await requestEndpoint(input); const proposal = endpoint?.proposal ?? makeFallback(input, input.now);
+  return { insight: proposal.insight, ...gateCandidates(input.ast, proposal.candidates, input.environment), mode: endpoint ? "endpoint" : "fallback", ...(endpoint ? { provider: endpoint.provider } : {}) };
+}

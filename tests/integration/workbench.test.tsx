@@ -38,6 +38,29 @@ describe("v2 live workbench", () => {
     expect(screen.getByText(/sends your browser’s IP address to ipwho\.is/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/variant-applied|Waiting for SDK activity/)).toBeInTheDocument());
   });
+  it("switches provider presets and keeps API keys out of browser storage on offline fallback", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "BYO endpoint" }));
+    const provider = screen.getByRole("combobox", { name: "LLM provider" });
+    fireEvent.change(screen.getByLabelText("API key"), { target: { value: "sk-openai-temp" } });
+    fireEvent.change(provider, { target: { value: "gemini" } });
+    expect((screen.getByLabelText("Endpoint URL") as HTMLInputElement).value).toBe("https://generativelanguage.googleapis.com/v1beta");
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("gemini-2.5-flash");
+    expect((screen.getByLabelText("API key") as HTMLInputElement).value).toBe("");
+    fireEvent.change(provider, { target: { value: "openai" } });
+    expect((screen.getByLabelText("Endpoint URL") as HTMLInputElement).value).toBe("https://api.openai.com/v1/chat/completions");
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("gpt-4o-mini");
+    fireEvent.change(provider, { target: { value: "ollama" } });
+    expect((screen.getByLabelText("Endpoint URL") as HTMLInputElement).value).toBe("http://localhost:11434/v1/chat/completions");
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("llama3.2");
+    expect((screen.getByLabelText("API key") as HTMLInputElement).value).toBe("");
+    expect(screen.getByLabelText("API key")).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Evolve Variants with AI" }));
+    expect(await screen.findByText("Deterministic zero-key fallback")).toBeInTheDocument();
+    const storedValues = [localStorage, sessionStorage].flatMap(storage => Array.from({ length: storage.length }, (_, index) => storage.getItem(storage.key(index) ?? "") ?? ""));
+    expect(storedValues.join(" ")).not.toContain("sk-openai-temp");
+  });
   it("breeds an arm, restores saved policy after remount, and reset clears site persistence", async () => {
     const first = render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Breed New Variant (Genetic)" }));
