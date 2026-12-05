@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { createServer, type IncomingMessage } from "node:http";
 import { PolicyStore, type RecordSessionRewardInput } from "./policyStore";
 
-export interface PolicyServerOptions { dataPath?: string; sitesFile?: string; port?: number; adminSecret?: string; tokenSecret?: string; allowedOrigins?: string[]; trustProxy?: boolean; trustedHops?: number; rateLimit?: number; rateWindowMs?: number }
+export interface PolicyServerOptions { dataPath?: string; sitesFile?: string; port?: number; adminSecret?: string; tokenSecret?: string; allowedOrigins?: string[]; trustProxy?: boolean; trustedHops?: number; rateLimit?: number; rateWindowMs?: number; now?: () => number }
 interface SessionClaims { siteId: string; sessionId: string; policyVersion: number; exp: number }
 const staticTypes: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png" };
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -15,7 +15,7 @@ function secureEqual(left: string, right: string): boolean { const a = Buffer.fr
 function sessionSecret(dataPath: string): string { const file = `${dataPath}.secret`; try { const value = readFileSync(file, "utf8").trim(); if (value) return value; } catch { /* generate and persist a private signing key */ } const value = randomBytes(32).toString("base64url"); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, value, { mode: 0o600 }); return value; }
 function sign(secret: string, value: string): string { return createHmac("sha256", secret).update(value).digest("base64url"); }
 function issueToken(secret: string, siteId: string, policyVersion: number, now = Date.now()): { sessionId: string; sessionToken: string } { const claims: SessionClaims = { siteId, sessionId: randomBytes(18).toString("base64url"), policyVersion, exp: now + 24 * 60 * 60 * 1000 }; const payload = Buffer.from(JSON.stringify(claims)).toString("base64url"); return { sessionId: claims.sessionId, sessionToken: `${payload}.${sign(secret, payload)}` }; }
-function verifyToken(secret: string, token: unknown, siteId: string, sessionId: string, expectedVersion: number): boolean { if (typeof token !== "string") return false; const [payload, signature, extra] = token.split("."); if (!payload || !signature || extra) return false; if (!secureEqual(sign(secret, payload), signature)) return false; try { const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as SessionClaims; return claims.siteId === siteId && claims.sessionId === sessionId && claims.policyVersion === expectedVersion && Number.isFinite(claims.exp) && claims.exp > Date.now(); } catch { return false; } }
+function verifyToken(secret: string, token: unknown, siteId: string, sessionId: string, expectedVersion: number, now = Date.now()): boolean { if (typeof token !== "string") return false; const [payload, signature, extra] = token.split("."); if (!payload || !signature || extra) return false; if (!secureEqual(sign(secret, payload), signature)) return false; try { const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as SessionClaims; return claims.siteId === siteId && claims.sessionId === sessionId && claims.policyVersion === expectedVersion && Number.isFinite(claims.exp) && claims.exp > now; } catch { return false; } }
 function forwardedClient(request: IncomingMessage, trustProxy: boolean, trustedHops: number): string { const remote = request.socket.remoteAddress ?? "unknown"; if (!trustProxy || trustedHops < 1) return remote; const raw = request.headers["x-forwarded-for"]; const chain = (Array.isArray(raw) ? raw.join(",") : raw ?? "").split(",").map(value => value.trim()).filter(value => /^[0-9a-fA-F:.]{3,45}$/.test(value)); if (!chain.length) return remote; return chain.length >= trustedHops ? chain[chain.length - trustedHops] : remote; }
 
 export function createPolicyServer(options: PolicyServerOptions = {}) {
@@ -28,13 +28,27 @@ export function createPolicyServer(options: PolicyServerOptions = {}) {
   const trustedHops = Math.max(0, Math.floor(options.trustedHops ?? Number(process.env.DYNO_TRUSTED_HOPS ?? 1)));
   const rateLimit = Math.max(1, options.rateLimit ?? 120); const rateWindowMs = Math.max(1000, options.rateWindowMs ?? 60_000);
   const buckets = new Map<string, number[]>();
+  const nowFn = options.now ?? Date.now; let lastBucketSweep = 0;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost"); const originHeader = request.headers.origin; const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader;
-    if (origin && (origin === "*" || !origins.has(origin))) { response.writeHead(403); response.end(); return; }
+    let sameOrigin = false;
+    if (origin && origin !== "*") {
+      try {
+        const parsedOrigin = new URL(origin);
+        const forwarded = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)?.split(",")[0]?.trim();
+        const host = trustProxy ? (forwarded(request.headers["x-forwarded-host"]) ?? request.headers.host) : request.headers.host;
+        const forwardedProto = trustProxy ? forwarded(request.headers["x-forwarded-proto"]) : undefined;
+        const proto = forwardedProto ?? ((request.socket as typeof request.socket & { encrypted?: boolean }).encrypted ? "https" : "http");
+        sameOrigin = (parsedOrigin.protocol === "http:" || parsedOrigin.protocol === "https:") && parsedOrigin.host === host && parsedOrigin.protocol === `${proto}:`;
+      } catch { sameOrigin = false; }
+    }
+    if (origin && (origin === "*" || (!sameOrigin && !origins.has(origin)))) { response.writeHead(403); response.end(); return; }
     const cors: Record<string, string> = origin ? { "access-control-allow-origin": origin, vary: "Origin", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization,x-dyno-admin-token,x-dyno-session-token" } : {};
     const json = (status: number, value: unknown) => { response.writeHead(status, { ...cors, "content-type": "application/json; charset=utf-8" }); response.end(JSON.stringify(value)); };
     if (request.method === "OPTIONS") { response.writeHead(204, cors); response.end(); return; }
-    const now = Date.now(); const rateKey = forwardedClient(request, trustProxy, trustedHops); const isLimitedRoute = request.method === "GET" && url.pathname === "/api/policy" || request.method === "POST";
+    const now = nowFn();
+    if (now - lastBucketSweep >= rateWindowMs) { const cutoff = now - rateWindowMs; for (const [key, timestamps] of buckets) { const retained = timestamps.filter(timestamp => timestamp > cutoff); if (retained.length) buckets.set(key, retained); else buckets.delete(key); } lastBucketSweep = now; }
+    const rateKey = forwardedClient(request, trustProxy, trustedHops); const isLimitedRoute = request.method === "GET" && url.pathname === "/api/policy" || request.method === "POST";
     if (isLimitedRoute) { const recent = (buckets.get(rateKey) ?? []).filter(time => time > now - rateWindowMs); if (recent.length >= rateLimit) return json(429, { error: "rate limit exceeded" }); recent.push(now); buckets.set(rateKey, recent); }
     try {
       if (request.method === "GET" && url.pathname === "/api/health") return json(200, { ok: true });
@@ -45,7 +59,7 @@ export function createPolicyServer(options: PolicyServerOptions = {}) {
       if (request.method === "POST" && url.pathname === "/api/reward") {
         const value = await readBody(request); if (!isRecord(value) || typeof value.siteId !== "string" || typeof value.armId !== "string" || typeof value.sessionId !== "string" || !validContext(value.context) || (value.reward !== 0 && value.reward !== 1)) return json(400, { error: "invalid reward" });
         const state = store.getPolicy(value.siteId); if (!state) return json(404, { error: "policy not found" });
-        const token = request.headers["x-dyno-session-token"] ?? value.sessionToken; if (!verifyToken(secret, token, value.siteId, value.sessionId, state.policy.version)) return json(401, { error: "invalid session token" });
+        const token = request.headers["x-dyno-session-token"] ?? value.sessionToken; if (!verifyToken(secret, token, value.siteId, value.sessionId, state.policy.version, now)) return json(401, { error: "invalid session token" });
         const result = store.recordSessionReward(value as unknown as RecordSessionRewardInput); return json(result.accepted ? 200 : 400, result);
       }
       if (request.method === "POST" && (url.pathname === "/api/reset" || url.pathname === "/api/arms/admit")) {
@@ -66,11 +80,15 @@ export function createPolicyServer(options: PolicyServerOptions = {}) {
       return json(404, { error: "not found" });
     } catch { return json(400, { error: "invalid JSON request" }); }
   });
-  const drain = () => { void store.flush().finally(() => store.flushSync()); server.close(); };
-  process.on("SIGTERM", drain); process.on("SIGINT", drain); process.on("beforeExit", () => store.flushSync());
-  Object.assign(server, { policyStore: store, flush: () => store.flush() });
+  Object.assign(server, { policyStore: store, flush: () => store.flush(), rateLimitBucketCount: () => buckets.size });
   return server;
 }
 
 const invokedAsCli = typeof process !== "undefined" && (process.env.DYNO_START_SERVER === "1" || (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href));
-if (invokedAsCli) createPolicyServer({ port: Number(process.env.PORT ?? 8787) }).listen(Number(process.env.PORT ?? 8787), "0.0.0.0", () => console.log(`Dyno-Dan policy server listening on ${process.env.PORT ?? 8787}`));
+if (invokedAsCli) {
+  const server = createPolicyServer({ port: Number(process.env.PORT ?? 8787) });
+  const store = (server as typeof server & { policyStore: PolicyStore }).policyStore;
+  const drain = () => { void store.flush().finally(() => { store.flushSync(); server.close(); }); };
+  process.on("SIGTERM", drain); process.on("SIGINT", drain); process.on("beforeExit", () => store.flushSync());
+  server.listen(Number(process.env.PORT ?? 8787), "0.0.0.0", () => console.log(`Dyno-Dan policy server listening on ${process.env.PORT ?? 8787}`));
+}

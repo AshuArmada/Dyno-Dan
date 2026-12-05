@@ -60,6 +60,15 @@ describe("shared policy backend", () => {
       const fourth = await start({ tokenSecret: "option-token-secret" }); const optionReward = await fetch(`${fourth.base}/api/reward`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: optionPolicy.sessionId, sessionToken: optionPolicy.sessionToken }) }); expect(optionReward.status).toBe(200); fourth.server.close();
     } finally { if (previous === undefined) delete process.env.DYNO_TOKEN_SECRET; else process.env.DYNO_TOKEN_SECRET = previous; }
   });
+  it("issues and accepts tokens using the injected clock", async () => {
+    const server = createPolicyServer({ dataPath: dataFile(), now: () => 10_000, tokenSecret: "clock-token-secret" }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
+    try {
+      const policy = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}`)).json() as { sessionId: string; sessionToken: string };
+      const reward = await fetch(`${base}/api/reward`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: policy.sessionId, sessionToken: policy.sessionToken }) });
+      expect(reward.status).toBe(200);
+    } finally { server.close(); }
+  });
   it("pins trusted-hop rate limiting to the rightmost valid proxy hop", async () => {
     const path = dataFile(); const server = createPolicyServer({ dataPath: path, trustProxy: true, trustedHops: 1, rateLimit: 1, rateWindowMs: 60_000 }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
     const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
@@ -100,6 +109,48 @@ describe("shared policy backend", () => {
       expect((await fetch(`${base}/api/policy?siteId=${ast.siteId}`, { headers })).status).toBe(200);
       expect((await fetch(`${base}/api/policy?siteId=${ast.siteId}`, { headers })).status).toBe(429);
     } finally { await (server as typeof server & { flush: () => Promise<void> }).flush(); server.close(); }
+  });
+  it("allows same-origin reward POSTs with an empty allowlist and rejects cross-origin POSTs", async () => {
+    const server = createPolicyServer({ dataPath: dataFile(), allowedOrigins: [], tokenSecret: "cors-test-secret" }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
+    try {
+      const policy = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}`)).json() as { sessionId: string; sessionToken: string };
+      const payload = { siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: policy.sessionId, sessionToken: policy.sessionToken };
+      const sameOrigin = await fetch(`${base}/api/reward`, { method: "POST", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify(payload) });
+      expect(sameOrigin.status).toBe(200);
+      const crossOrigin = await fetch(`${base}/api/reward`, { method: "POST", headers: { origin: "https://attacker.example", "content-type": "application/json" }, body: JSON.stringify(payload) });
+      expect(crossOrigin.status).toBe(403);
+    } finally { server.close(); }
+  });
+  it("does not register process signal listeners when servers are constructed", () => {
+    const signals = ["SIGTERM", "SIGINT", "beforeExit"] as const;
+    const listenerCount = (signal: typeof signals[number]) => (process as unknown as { listenerCount(event: string): number }).listenerCount(signal);
+    const before = new Map(signals.map(signal => [signal, listenerCount(signal)]));
+    const instances = [createPolicyServer({ dataPath: dataFile() }), createPolicyServer({ dataPath: dataFile() }), createPolicyServer({ dataPath: dataFile() })];
+    expect(signals.map(signal => listenerCount(signal))).toEqual(signals.map(signal => before.get(signal)));
+    for (const server of instances) server.close();
+  });
+  it("resets a configured site before its first policy fetch and still rejects unknown sites", async () => {
+    const server = createPolicyServer({ dataPath: dataFile(), adminSecret: "reset-admin" }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
+    try {
+      const post = (siteId: string) => fetch(`${base}/api/reset`, { method: "POST", headers: { "content-type": "application/json", "x-dyno-admin-token": "reset-admin" }, body: JSON.stringify({ siteId }) });
+      const reset = await post(ast.siteId); expect(reset.status).toBe(200); expect((await reset.json()).siteId).toBe(ast.siteId);
+      expect((await post("unknown-site")).status).toBe(404);
+    } finally { server.close(); }
+  });
+  it("prunes stale rate-limit buckets on a later request without a timer", async () => {
+    const path = dataFile(); let now = 10_000;
+    const server = createPolicyServer({ dataPath: path, trustProxy: true, trustedHops: 1, rateLimit: 1, rateWindowMs: 1_000, now: () => now }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
+    try {
+      const request = (ip: string) => fetch(`${base}/api/policy?siteId=${ast.siteId}`, { headers: { "x-forwarded-for": ip } });
+      expect((await request("198.51.100.1")).status).toBe(200);
+      expect((server as typeof server & { rateLimitBucketCount: () => number }).rateLimitBucketCount()).toBe(1);
+      now += 1_000;
+      expect((await request("198.51.100.2")).status).toBe(200);
+      expect((server as typeof server & { rateLimitBucketCount: () => number }).rateLimitBucketCount()).toBe(1);
+    } finally { server.close(); }
   });
   it("rejects invalid canonical site configuration at startup", () => {
     const sitesPath = dataFile(); writeFileSync(sitesPath, JSON.stringify({ sites: [{ ast: { ...ast, primaryCtaId: "missing" } }] }), "utf8");

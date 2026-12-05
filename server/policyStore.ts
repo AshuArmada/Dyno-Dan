@@ -116,6 +116,7 @@ export class PolicyStore {
   }
   admitArm(input: { siteId: string; arm: MutationVariantArm; ast?: TargetSiteAST; environment: VerificationEnvironment }): { accepted: boolean; state?: PersistedSiteState } {
     if (!safeKey(input.siteId) || !safeKey(input.arm?.id)) return { accepted: false };
+    // VerificationEnvironment flags are trusted here because /api/arms/admit authenticates DYNO_ADMIN_SECRET first.
     const canonical = this.canonical.get(input.siteId); if (!canonical || !verifyCandidateArm(canonical.ast, input.arm, input.environment).accepted) return { accepted: false };
     const current = this.getPolicy(input.siteId); if (!current) return { accepted: false };
     if (current.arms.some(arm => arm.id === input.arm.id)) return { accepted: true, state: current };
@@ -123,7 +124,7 @@ export class PolicyStore {
     const next = { ...current, arms, policy: { ...current.policy, globalPriors }, updatedAt: now }; this.data.sites[input.siteId] = next; this.persist(); return { accepted: true, state: structuredClone(next) };
   }
   resetSite(siteId: string): PersistedSiteState | undefined {
-    if (!safeKey(siteId)) return undefined; const current = this.data.sites[siteId]; if (!current || !Object.hasOwn(this.data.sites, siteId)) return undefined;
+    if (!safeKey(siteId)) return undefined; const current = this.data.sites[siteId] ?? this.makeInitial(siteId); if (!current) return undefined;
     const now = this.now(); const version = current.policy.version + 1; const policy: BanditPolicyState = { ...createInitialPolicyState(current.arms.map(arm => arm.id), now, current.policy.decayFactor), version };
     const next = { ...current, policy, evolvedCount: 0, updatedAt: now }; this.data.sites[siteId] = next; delete this.data.sessionRewards[siteId]; this.persist(); return structuredClone(next);
   }

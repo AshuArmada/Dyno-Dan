@@ -49,7 +49,7 @@ Build and run the container with:
 
 ```bash
 docker build -t dyno-dan .
-docker run --rm -p 8787:8787 -e DYNO_TOKEN_SECRET=change-me -e DYNO_ADMIN_SECRET=change-me dyno-dan
+docker run --rm -p 8787:8787 -v dyno-data:/app/server/data -e DYNO_TOKEN_SECRET=change-me -e DYNO_ADMIN_SECRET=change-me -e DYNO_ALLOWED_ORIGINS=http://localhost:8787 dyno-dan
 ```
 
 GitHub Pages can host the workbench and generated drop-in SDK, but cannot provide the shared reward API; configure an external Node server for `/api/policy` and `/api/reward`, or use the SDK's local fallback.

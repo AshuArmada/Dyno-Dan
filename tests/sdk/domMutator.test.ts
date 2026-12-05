@@ -7,6 +7,7 @@ import { createInitialPolicyState } from "../../src/engine";
 const ast = BUILTIN_TARGETS["motion-studio"];
 const arm = BUILTIN_ARM_CATALOG["motion-studio"][2];
 const env = { context: { region: "US" as const, device: "desktop" as const, timeBucket: "day" as const, visitorType: "new" as const, network: "fast" as const, reducedMotionPref: false }, prefersReducedMotion: false, performanceTier: "standard" as const, surgeMode: false };
+const tokenWithExpiry = (exp: number) => `${btoa(JSON.stringify({ exp })).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_")}.signature`;
 afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
 
 function root() {
@@ -153,6 +154,59 @@ describe("portable DOM SDK", () => {
     const payloads = fetchMock.mock.calls.filter(call => call[1]?.method === "POST").map(call => JSON.parse(String(call[1]?.body)));
     expect(payloads[0]).toMatchObject({ reward: 0 }); expect(payloads[1]).toMatchObject({ reward: 1, upgradeFromBounce: true });
     boot.stop(); host.remove();
+  });
+
+  it("preserves the bounced session and token across reload before upgrading on CTA click", async () => {
+    const host = root();
+    const policy = (sessionId: string, sessionToken: string) => {
+      const selected = { ...BUILTIN_ARM_CATALOG[ast.siteId][0], id: "sticky-arm" };
+      const state = createInitialPolicyState([selected.id], 1);
+      return { version: 1, siteId: ast.siteId, arms: [selected], policy: state, evolvedCount: 0, updatedAt: 1, sessionId, sessionToken };
+    };
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    let policyFetch = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init });
+      if (init?.method === "POST") return new Response(JSON.stringify({ accepted: true }), { status: 200 });
+      policyFetch += 1;
+      return new Response(JSON.stringify(policy(policyFetch === 1 ? "session-A" : "session-B", tokenWithExpiry(Date.now() + 60_000))), { status: 200 });
+    });
+    const firstBoot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, fetch: fetchMock as typeof fetch, context: env.context });
+    await vi.waitFor(() => expect(firstBoot.applied).toBe(true));
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.waitFor(() => expect(requests.filter(item => item.init?.method === "POST")).toHaveLength(1));
+    expect(JSON.parse(String(requests.find(item => item.init?.method === "POST")?.init?.body))).toMatchObject({ reward: 0, sessionId: "session-A" });
+    firstBoot.stop();
+
+    const secondBoot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, fetch: fetchMock as typeof fetch, context: env.context });
+    await vi.waitFor(() => expect(secondBoot.applied).toBe(true));
+    expect(secondBoot.session).toMatchObject({ sessionId: "session-A", sessionToken: expect.any(String), rewardState: "bounced" });
+    const stickyToken = secondBoot.session?.sessionToken;
+    host.querySelector("[data-dyno-cta]")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(requests.filter(item => item.init?.method === "POST")).toHaveLength(2));
+    const clickRequest = requests.filter(item => item.init?.method === "POST")[1];
+    expect(JSON.parse(String(clickRequest.init?.body))).toMatchObject({ reward: 1, sessionId: "session-A", sessionToken: stickyToken, upgradeFromBounce: true });
+    expect(new Headers(clickRequest.init?.headers).get("x-dyno-session-token")).toBe(stickyToken);
+    secondBoot.stop(); host.remove();
+  });
+
+  it("renews expired sticky credentials while preserving fresh sticky bounce state", async () => {
+    vi.useFakeTimers(); vi.setSystemTime(100_000);
+    const host = root(); const { writeStickySelection } = await import("../../src/sdk");
+    const selected = { ...BUILTIN_ARM_CATALOG[ast.siteId][0], id: "sticky-arm" }; const state = createInitialPolicyState([selected.id], 1);
+    const remote = (sessionId: string, sessionToken: string) => ({ version: 1, siteId: ast.siteId, arms: [selected], policy: state, evolvedCount: 0, updatedAt: 1, sessionId, sessionToken });
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(remote("remote-session", tokenWithExpiry(200_000))), { status: 200 }));
+    writeStickySelection({ armId: selected.id, policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion", sessionId: "expired-session", sessionToken: tokenWithExpiry(99_999), rewardState: "bounced" }, ast.siteId);
+    const expiredBoot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, fetch: fetchMock as typeof fetch, context: env.context });
+    await vi.waitFor(() => expect(expiredBoot.applied).toBe(true));
+    expect(expiredBoot.session).toMatchObject({ sessionId: "remote-session", sessionToken: tokenWithExpiry(200_000), rewardState: "none" });
+    expiredBoot.stop();
+
+    writeStickySelection({ armId: selected.id, policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion", sessionId: "fresh-session", sessionToken: tokenWithExpiry(200_000), rewardState: "bounced" }, ast.siteId);
+    const freshBoot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, fetch: fetchMock as typeof fetch, context: env.context });
+    await vi.waitFor(() => expect(freshBoot.applied).toBe(true));
+    expect(freshBoot.session).toMatchObject({ sessionId: "fresh-session", sessionToken: tokenWithExpiry(200_000), rewardState: "bounced" });
+    freshBoot.stop(); host.remove(); vi.useRealTimers();
   });
 
 });

@@ -12,6 +12,16 @@ export function generateEmbedSnippet(options: EmbedSnippetOptions): string { con
 export interface BootDynoOptions { script?: HTMLScriptElement; root?: HTMLElement; fetch?: typeof fetch; ast?: TargetSiteAST; environment?: VerificationEnvironment; context?: BanditContext; siteId?: string; policyUrl?: string; rewardUrl?: string; localTimeZone?: string }
 export interface BootDynoResult { applied: boolean; armId?: string; context: BanditContext & { timeZone: string }; regionalEvent?: ReturnType<typeof resolveRegionalEvent>; stop: () => void; session?: SessionSelection }
 
+function hasFreshSessionToken(token: string | undefined): boolean {
+  if (!token) return false;
+  try {
+    const [payload] = token.split(".");
+    if (!payload) return false;
+    const decoded = JSON.parse(globalThis.atob(payload.replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: unknown };
+    return typeof decoded.exp === "number" && Number.isFinite(decoded.exp) && decoded.exp > Date.now();
+  } catch { return false; }
+}
+
 function inferSectionKind(element: HTMLElement, isCta: boolean): SiteSection["kind"] {
   if (element.hasAttribute("data-dyno-lock") || /^(canvas|video|form)$/i.test(element.tagName)) return "locked-scene";
   if (isCta || /cta|call-to-action|signup|sign-up|contact/i.test(`${element.dataset.dynoKind ?? ""} ${element.className}`)) return "cta";
@@ -67,7 +77,12 @@ export function bootDynoFromScript(options: BootDynoOptions = {}): BootDynoResul
     current = { ...chosen, motionTier: resolveEffectiveMotionTier(chosen.motionTier, environment) };
     const applied = applyVariantToDOM(root, current, ast, environment); if (!applied.applied) return;
     result.applied = true; result.armId = current.id;
-    writeStickySelection({ armId: current.id, policyVersion: remote.policy.version, contextKey: encodeContextKey(context), sessionId: remote.sessionId ?? sticky?.sessionId, sessionToken: remote.sessionToken ?? sticky?.sessionToken }, siteId); result.session = readStickySelection(siteId);
+    const matchingSticky = Boolean(stickyArm && sticky?.armId === current.id);
+    const reusableSticky = matchingSticky && Boolean(sticky?.sessionId) && hasFreshSessionToken(sticky?.sessionToken);
+    if (!reusableSticky) {
+      writeStickySelection({ armId: current.id, policyVersion: remote.policy.version, contextKey: encodeContextKey(context), ...(reusableSticky ? { rewardState: sticky?.rewardState, rewarded: sticky?.rewarded } : {}), sessionId: remote.sessionId, sessionToken: remote.sessionToken }, siteId);
+    }
+    result.session = readStickySelection(siteId);
     tracker = createEngagementTracker(root, { primaryCtaId: ast.primaryCtaId });
     tracker.subscribe(item => {
       if (item.type !== "cta-click" && item.type !== "bounce") return;
