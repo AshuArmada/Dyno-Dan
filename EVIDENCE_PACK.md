@@ -79,6 +79,10 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 | **v2-33. Standalone Guardrails & Runtime Measurement** | Extracted `src/guardrails/`, added `holdoutRate`, `computeBaselineLiftReport`, synchronous sticky pre-apply, `buildAntiFlickerSnippet`, and `trackGoal` | `gpt-6-luna` | `high` → `medium` | `workspace-write` | `01a24c51-79a9-7703-a1cd-18b7efa8e181` | `6fb12a4` | [v2-stage-33-guardrails-runtime.md](evidence/stages/v2-stage-33-guardrails-runtime.md) |
 | **v2-33a. Independent Review** | `codex exec review --base 6857bbc` catching remote holdout bypass and package export identity gap | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a24c5d-c0c1-7930-ad41-1a7de82cf3c8` | — | [v2-stage-33-guardrails-runtime.md](evidence/stages/v2-stage-33-guardrails-runtime.md) |
 | **v2-33b. Review P1/P2 Fixes** | Enforced server/client holdout across remote policy responses and packaged `packages/guardrails/` (`@dyno-dan/guardrails`) | `gpt-6-luna` | `medium` | `workspace-write` | `01a24c51-79a9-7703-a1cd-18b7efa8e181` | `fbd8941` | [v2-stage-33-guardrails-runtime.md](evidence/stages/v2-stage-33-guardrails-runtime.md) |
+| **v2-34. Stage 33 Evidence Sync** | Synchronized Evidence Pack with Stage 33 guardrails and runtime records | `gpt-6-luna` | `low` | `workspace-write` | `—` | `4aa9be6` | — |
+| **v2-35. Swiss Technical Intro Page** | Added live specimen IntroPage (`src/ui/IntroPage.tsx`), `?view=intro` routing, Swiss CSS layout, and integration tests | `gpt-6-luna` | `high` → `low` | `workspace-write` | `01a24ca1-ee69-7412-b7d6-1b28fbc2e911` | `454789d` | [v2-stage-35-intro-page.md](evidence/stages/v2-stage-35-intro-page.md) |
+| **v2-35a. Independent Review** | `codex exec review --base 4aa9be6` catching one-time `origin.region` initializer on IntroPage | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a24cac-70d3-71d0-83d3-07da80f81436` | — | [v2-stage-35-intro-page.md](evidence/stages/v2-stage-35-intro-page.md) |
+| **v2-35b. Async Region Sync Fix** | Synchronized intro playground region with detected origin until manually overridden + regression test | `gpt-6-luna` | `low` | `workspace-write` | `01a24ca1-ee69-7412-b7d6-1b28fbc2e911` | `d4d8877` | [v2-stage-35-intro-page.md](evidence/stages/v2-stage-35-intro-page.md) |
 
 ### Why This Model & Reasoning-Effort Discipline Matters
 - **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
@@ -106,14 +110,15 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 - **Independent Review Impact (`v2-27a` → `v2-27b`):** `codex exec review` ([report](evidence/logs/v2-stage-27-review-report.md)) caught 2 `[P2]` defects in `src/sdk/exporter.ts`: offline `!remote` initialization returning without applying a local fallback arm, and `admitArm` swallowing remote publishing rejections.
 - **Independent Review (`v2-29a`):** `codex exec review` ([report](evidence/logs/v2-stage-29-review-report.md)) passed cleanly with 0 actionable defects.
 - **Independent Review Impact (`v2-33a` → `v2-33b`):** `codex exec review` ([report](evidence/logs/v2-stage-33-review-report.md)) caught 1 `[P1]` defect (remote `/api/policy` bypassing `holdoutRate`) and 1 `[P2]` packaging gap (root `private` name vs `@dyno-dan/guardrails`), fixed cleanly in `fbd8941`.
+- **Independent Review Impact (`v2-35a` → `v2-35b`):** `codex exec review` ([report](evidence/logs/v2-stage-35-review-report.md)) caught one `[P2]` bug in `src/ui/IntroPage.tsx:27` where `useState(origin.region)` ignored async geo/origin updates.
 
 ---
 
 ## 4. Verified Engineering Results (After Final Edits)
 
 - **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` → **exit `0`** (covering `src/` and `tests/`).
-- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **14 test files passed (14), 114 tests passed (114)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `guardrails.test.ts`: 2, `siteAst.test.ts`: 4, `verification.test.ts`: 6, `regionalEvents.test.ts`: 3, `evolution.test.ts`: 11, `policyStoreAdmit.test.ts`: 1, `llmStrategist.test.ts`: 12, `bandit.test.ts`: 11, `controlPanel.test.ts`: 14, `policyStore.test.ts`: 15, `domMutator.test.ts`: 19, `workbench.test.tsx`: 9).
-- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **51 modules transformed, built in `1.25s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
+- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **14 test files passed (14), 116 tests passed (116)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `guardrails.test.ts`: 2, `siteAst.test.ts`: 4, `verification.test.ts`: 6, `regionalEvents.test.ts`: 3, `evolution.test.ts`: 11, `policyStoreAdmit.test.ts`: 1, `llmStrategist.test.ts`: 12, `bandit.test.ts`: 11, `controlPanel.test.ts`: 14, `policyStore.test.ts`: 15, `domMutator.test.ts`: 19, `workbench.test.tsx`: 11).
+- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **53 modules transformed, built in `1.15s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
 - **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`76.2kb`) + lazy `dist/dyno-control.global.js` (`77.9kb`), verified isolated (`SDK_BUNDLE_ISOLATED=True`).
 - **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`55.7kb`).
 - **Guardrails Bundle (`npm run build:guardrails`):** `dist/dyno-guardrails.mjs` (`22.7kb`) + `dist/dyno-guardrails.global.js` (`24.6kb`) + `packages/guardrails/dist/`, verified isolated (`GUARDRAILS_ISOLATED=True`).
