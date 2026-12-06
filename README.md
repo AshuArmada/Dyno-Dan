@@ -13,6 +13,12 @@ Unsafe experimentation can hide the primary CTA, break accessibility, destroy st
 
 ## Universal targets and motion safety
 
+### On-site control panel
+
+`npm run build:sdk` creates the visitor runtime at `dist/dyno-sdk.global.js` and a separate, lazy control bundle at `dist/dyno-control.global.js`. Regular visitors do not download panel or LLM strategist code. Add `?dyno_control=1` to open the floating Shadow DOM panel for a session, or call `window.DynoDan.openControl()` from the host page. Use `window.DynoDan.mountControl(el)` to mount the panel in a specific element. Set `data-dyno-control="off"` on the SDK script (or pass `controlEnabled: false` through the runtime API) to disable panel loading.
+
+Admin tokens and provider API keys are held only in panel memory. They are never written to localStorage, sessionStorage, cookies, or the policy snapshot. Clear the panel or close it to release the in-memory values.
+
 The workbench includes `cloud-saas`, `online-store`, and `motion-studio`. Custom HTML is ingested into typed AST data through a safe parser; it never uses `innerHTML`, `dangerouslySetInnerHTML`, `eval`, or raw HTML injection. Only safe text and `#`, `/`, and `https:` links are retained.
 
 The 3-tier Motion & Parallax Governor selects `full-parallax`, `reduced-motion`, or `static-lite` according to preference, device, network, performance, and surge budgets. Heavy or stateful scenes marked `data-dyno-lock` remain mounted and intact; forms, canvases, and videos are not remounted or destroyed.

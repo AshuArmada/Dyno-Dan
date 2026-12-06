@@ -40,7 +40,7 @@ export function applyVariantToDOM(root: HTMLElement, arm: MutationVariantArm, as
   }
   const firstSectionIndex = Array.from(host.children).findIndex(item => item instanceof HTMLElement && item.hasAttribute("data-dyno-section"));
   for (const [index, sibling] of Array.from(host.children).entries()) {
-    if (!(sibling instanceof HTMLElement) || sibling.hasAttribute("data-dyno-section")) continue;
+    if (!(sibling instanceof HTMLElement) || sibling.hasAttribute("data-dyno-section") || sibling.hasAttribute("data-dyno-lock")) continue;
     setStyle(state, sibling, "order", String(index < firstSectionIndex ? -1 : ast.sections.length + 1));
   }
   for (const [key, value] of Object.entries(arm.copyOverrides ?? {})) { const dot = key.lastIndexOf("."); const sectionId = key.slice(0, dot); const field = key.slice(dot + 1); if (field !== "heading" && field !== "text") continue; const node = root.querySelector<HTMLElement>(`[data-dyno-section="${sectionId.replace(/"/g, '\\"')}"] ${field === "heading" ? "h1,h2,h3,h4,h5,h6" : "p"}`); if (node) setText(state, node, value); }

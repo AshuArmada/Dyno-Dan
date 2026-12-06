@@ -132,6 +132,13 @@ describe("portable DOM SDK", () => {
     const tracker = createEngagementTracker(host); const events: string[] = []; tracker.subscribe(event => events.push(event.type)); tracker.start();
     nav.click(); link.click(); expect(events).not.toContain("cta-click"); tracker.stop(); host.remove();
   });
+  it("leaves locked non-section sibling hosts untouched while ordering siblings", () => {
+    const host = root(); const locked = document.createElement("div"); locked.dataset.dynoLock = "true"; locked.style.order = "7"; host.prepend(locked);
+    const ordinary = document.createElement("nav"); host.insertBefore(ordinary, host.children[1]);
+    expect(applyVariantToDOM(host, arm, ast, env).applied).toBe(true);
+    expect(locked.style.order).toBe("7"); expect(ordinary.style.order).toBe("-1");
+    restoreDOMState(host); expect(locked.style.order).toBe("7"); host.remove();
+  });
   it("keeps session stickiness isolated by target site", async () => {
     const { readStickySelection, writeStickySelection } = await import("../../src/sdk");
     writeStickySelection({ armId: "saas", policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion" }, "cloud-saas");

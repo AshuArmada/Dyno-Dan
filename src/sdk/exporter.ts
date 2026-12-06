@@ -1,16 +1,19 @@
 import { BUILTIN_TARGETS, encodeContextKey, isSafeHref, resolveEffectiveMotionTier, resolveRegionalEvent, selectVariantForContext, verifyCandidateArm, type BanditContext, type BanditPolicyState, type MutationVariantArm, type SiteSection, type TargetSiteAST, type VerificationEnvironment } from "../engine";
 import { applyVariantToDOM, restoreDOMState } from "./domMutator";
 import { createEngagementTracker, type EngagementTracker } from "./engagement";
-import { fetchRemotePolicy, sendRemoteReward } from "./remoteSync";
-import { readStickySelection, writeStickySelection, type SessionSelection } from "./session";
+import { admitRemoteArm, fetchRemotePolicy, resetRemotePolicy, sendRemoteReward } from "./remoteSync";
+import { clearStickySelection, readStickySelection, writeStickySelection, type SessionSelection } from "./session";
 import { detectBrowserContext } from "../adapters/contextSignals";
 export interface EmbedSnippetOptions { sdkUrl?: string; policyUrl?: string; baseUrl?: string; targetSiteId: string; globalName?: string }
 function safeArm(arm: MutationVariantArm): MutationVariantArm { return { id: arm.id, layoutMode: arm.layoutMode, sectionOrder: [...arm.sectionOrder], collapsedIds: [...arm.collapsedIds], ctaPlacement: arm.ctaPlacement, themePalette: { ...arm.themePalette }, density: arm.density, motionTier: arm.motionTier, ...(arm.copyOverrides ? { copyOverrides: { ...arm.copyOverrides } } : {}) }; }
 export function exportPolicyJSON(policy: BanditPolicyState, eligibleArms: readonly MutationVariantArm[], targetSiteId: string): string { const arms = eligibleArms.filter(arm => arm.id && arm.sectionOrder.every(id => typeof id === "string") && Object.values(arm.copyOverrides ?? {}).every(value => typeof value === "string" && !/^(javascript|data|vbscript):/i.test(value))); const clean = { targetSiteId, version: policy.version, decayFactor: policy.decayFactor, eligibleArms: arms.map(safeArm), globalPriors: Object.fromEntries(Object.entries(policy.globalPriors).map(([id, posterior]) => [id, { armId: posterior.armId, alpha: posterior.alpha, beta: posterior.beta, updatedAt: posterior.updatedAt }])), contextPosteriors: Object.fromEntries(Object.entries(policy.contextPosteriors).map(([key, posteriors]) => [key, Object.fromEntries(Object.entries(posteriors).map(([id, posterior]) => [id, { armId: posterior.armId, alpha: posterior.alpha, beta: posterior.beta, updatedAt: posterior.updatedAt }]))])), linksAreSafe: true }; return JSON.stringify(clean); }
 export function generateEmbedSnippet(options: EmbedSnippetOptions): string { const site = options.targetSiteId.replace(/["<>]/g, ""); const browserOrigin = typeof globalThis.location !== "undefined" && /^https?:/i.test(globalThis.location.origin) ? globalThis.location.origin : ""; const baseUrl = (options.baseUrl ?? browserOrigin).replace(/\/+$/, ""); const sdk = (options.sdkUrl ?? `${baseUrl}/dyno-sdk.global.js`).replace(/["<>]/g, ""); const policy = (options.policyUrl ?? `${baseUrl}/api/policy?siteId=${encodeURIComponent(site)}`).replace(/["<>]/g, ""); const name = (options.globalName ?? "DynoDan").replace(/[^A-Za-z0-9_$]/g, ""); return `<script src="${sdk}" data-dyno-policy="${policy}" data-dyno-site="${site}" data-dyno-global="${name}"></script>`; }
 
-export interface BootDynoOptions { script?: HTMLScriptElement; root?: HTMLElement; fetch?: typeof fetch; ast?: TargetSiteAST; environment?: VerificationEnvironment; context?: BanditContext; siteId?: string; policyUrl?: string; rewardUrl?: string; localTimeZone?: string }
-export interface BootDynoResult { applied: boolean; armId?: string; context: BanditContext & { timeZone: string }; regionalEvent?: ReturnType<typeof resolveRegionalEvent>; stop: () => void; session?: SessionSelection }
+export interface DynoControlSnapshot { siteId: string; syncMode: string; activeArm?: MutationVariantArm; motionTier?: string; context: BanditContext & { timeZone: string }; regionalEvent?: ReturnType<typeof resolveRegionalEvent>; session?: SessionSelection; ast?: TargetSiteAST; environment?: VerificationEnvironment; policy?: BanditPolicyState; arms?: MutationVariantArm[]; recentEvents?: unknown[] }
+export interface DynoControlRuntimeBridge { getSnapshot(): DynoControlSnapshot; previewArm(arm: MutationVariantArm): boolean; admitArm(arm: MutationVariantArm, adminToken?: string): Promise<boolean>; resetPolicy(adminToken?: string): Promise<void>; clearStickiness(): void; subscribe(listener: () => void): () => void }
+export interface DynoControlModule { mount(bridge: DynoControlRuntimeBridge, mountTarget?: HTMLElement): () => void }
+export interface BootDynoOptions { script?: HTMLScriptElement; root?: HTMLElement; fetch?: typeof fetch; ast?: TargetSiteAST; environment?: VerificationEnvironment; context?: BanditContext; siteId?: string; policyUrl?: string; rewardUrl?: string; localTimeZone?: string; controlUrl?: string; controlEnabled?: boolean; loadControl?: () => Promise<DynoControlModule> }
+export interface BootDynoResult { applied: boolean; armId?: string; context: BanditContext & { timeZone: string }; regionalEvent?: ReturnType<typeof resolveRegionalEvent>; stop: () => void; session?: SessionSelection; openControl(mountTarget?: HTMLElement): Promise<void>; closeControl(): void; mountControl(container: HTMLElement): Promise<() => void> }
 
 function hasFreshSessionToken(token: string | undefined): boolean {
   if (!token) return false;
@@ -54,29 +57,39 @@ export function inferAstFromDOM(root: HTMLElement, siteId: string): TargetSiteAS
 
 export function bootDynoFromScript(options: BootDynoOptions = {}): BootDynoResult {
   const script = options.script ?? (typeof document !== "undefined" ? document.currentScript as HTMLScriptElement | null : null);
-  const siteId = options.siteId ?? script?.dataset.dynoSite ?? "default";
+  const siteId = options.siteId ?? script?.dataset.dynoSite ?? options.ast?.siteId ?? "default";
   const policyUrl = options.policyUrl ?? script?.dataset.dynoPolicy ?? `/api/policy?siteId=${encodeURIComponent(siteId)}`;
   const root = options.root ?? (typeof document !== "undefined" ? document.body : undefined);
+  const baseUrl = typeof globalThis.location === "undefined" ? "" : (() => { try { const parsed = new URL(policyUrl, globalThis.location.href); return parsed.origin === globalThis.location.origin ? "" : parsed.origin; } catch { return ""; } })();
   const timeZone = options.localTimeZone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const context = options.context ?? options.environment?.context ?? detectBrowserContext();
-  const result: BootDynoResult = { applied: false, context: { ...context, timeZone }, regionalEvent: resolveRegionalEvent(context.region, Date.now(), timeZone), stop: () => undefined };
-  let tracker: EngagementTracker | undefined; let stopped = false; let current: MutationVariantArm | undefined;
+  const result: BootDynoResult = { applied: false, context: { ...context, timeZone }, regionalEvent: resolveRegionalEvent(context.region, Date.now(), timeZone), stop: () => undefined, openControl: async () => undefined, closeControl: () => undefined, mountControl: async () => () => undefined };
+  let tracker: EngagementTracker | undefined; let stopped = false; let current: MutationVariantArm | undefined; let activeAst: TargetSiteAST | undefined; let activeEnvironment: VerificationEnvironment | undefined; let activePolicy: BanditPolicyState | undefined; let activeArms: MutationVariantArm[] = []; let controlLoad: Promise<DynoControlModule> | undefined; let drawerCleanup: (() => void) | undefined; const controlCleanups = new Set<() => void>(); const subscribers = new Set<() => void>(); const activity: unknown[] = [];
+  const recordActivity = (type: string, armId?: string) => { activity.push({ type, timestamp: Date.now(), ...(armId ? { armId } : {}) }); if (activity.length > 20) activity.shift(); };
+  const controlEnabled = options.controlEnabled !== false && script?.dataset.dynoControl !== "off";
+  const controlUrl = (() => { const scriptPath = script?.src && /dyno-sdk(?:\.global)?\.js(?:\?.*)?$/i.test(script.src) ? script.src.replace(/dyno-sdk(?:\.global)?\.js(?:\?.*)?$/i, "dyno-control.global.js") : "./dyno-control.global.js"; const value = options.controlUrl ?? scriptPath; return isSafeHref(value) && value.trim() !== "#" ? value : undefined; })();
+  let loaderElement: HTMLScriptElement | undefined; let loaderCleanup: (() => void) | undefined;
+  const loadControl = (): Promise<DynoControlModule> => { if (controlLoad) return controlLoad; controlLoad = options.loadControl ? options.loadControl() : new Promise((resolve, reject) => { if (!controlUrl || typeof document === "undefined") { reject(new Error("Control panel URL is unavailable")); return; } const existing = (globalThis as Record<string, unknown>).DynoDanControl as { mount?: DynoControlModule["mount"] } | undefined; if (existing?.mount) { resolve({ mount: existing.mount }); return; } const loader = document.createElement("script"); loaderElement = loader; loader.src = controlUrl; loader.async = true; const cleanup = () => { loader.removeEventListener("load", onLoad); loader.removeEventListener("error", onError); loaderCleanup = undefined; }; loaderCleanup = cleanup; const onLoad = () => { cleanup(); const loaded = (globalThis as Record<string, unknown>).DynoDanControl as { mount?: DynoControlModule["mount"] } | undefined; if (loaded?.mount) resolve({ mount: loaded.mount }); else reject(new Error("Control bundle did not register")); }; const onError = () => { cleanup(); loader.remove(); reject(new Error("Control bundle failed to load")); }; loader.addEventListener("load", onLoad); loader.addEventListener("error", onError); document.head.appendChild(loader); }); return controlLoad; };
+  const bridge: DynoControlRuntimeBridge = { getSnapshot: () => ({ siteId, syncMode: "remote-policy", activeArm: current, motionTier: current?.motionTier, context: result.context, regionalEvent: result.regionalEvent, session: result.session, ast: activeAst, environment: activeEnvironment, policy: activePolicy, arms: [...activeArms], recentEvents: [...activity] }), previewArm: arm => { if (!root || !activeAst || !activeEnvironment || !verifyCandidateArm(activeAst, arm, activeEnvironment).accepted) return false; const applied = applyVariantToDOM(root, arm, activeAst, activeEnvironment).applied; if (applied) { current = arm; result.armId = arm.id; recordActivity("preview", arm.id); subscribers.forEach(listener => listener()); } return applied; }, admitArm: async (arm, adminToken) => { if (!activeAst || !activeEnvironment || !verifyCandidateArm(activeAst, arm, activeEnvironment).accepted) return false; const ok = await admitRemoteArm({ siteId, arm, ast: activeAst, environment: activeEnvironment }, { baseUrl, fetch: options.fetch, ...(adminToken ? { adminToken } : {}) }); if (ok) { activeArms = [...activeArms.filter(item => item.id !== arm.id), arm]; recordActivity("arm-admitted", arm.id); subscribers.forEach(listener => listener()); } return ok; }, resetPolicy: async adminToken => { const reset = await resetRemotePolicy(siteId, { baseUrl, fetch: options.fetch, ...(adminToken ? { adminToken } : {}) }); const resetAst = activeAst; if (reset && resetAst) { const state = reset as unknown as { policy?: BanditPolicyState; arms?: MutationVariantArm[] }; if (state.policy) activePolicy = state.policy; if (state.arms) activeArms = state.arms.filter(arm => activeEnvironment && verifyCandidateArm(resetAst, arm, activeEnvironment).accepted); } recordActivity("policy-reset"); subscribers.forEach(listener => listener()); }, clearStickiness: () => { clearStickySelection(siteId); result.session = undefined; recordActivity("stickiness-cleared"); subscribers.forEach(listener => listener()); }, subscribe: listener => { subscribers.add(listener); return () => subscribers.delete(listener); } };
+  result.mountControl = async container => { if (!controlEnabled) return () => undefined; const module = await loadControl(); const cleanup = module.mount(bridge, container); let mounted = true; const unmount = () => { if (!mounted) return; mounted = false; controlCleanups.delete(unmount); cleanup(); }; controlCleanups.add(unmount); return unmount; };
+  result.openControl = async mountTarget => { if (!controlEnabled) return; const module = await loadControl(); result.closeControl(); const cleanup = module.mount(bridge, mountTarget); let mounted = true; drawerCleanup = () => { if (!mounted) return; mounted = false; controlCleanups.delete(drawerCleanup!); cleanup(); drawerCleanup = undefined; }; controlCleanups.add(drawerCleanup); };
+  result.closeControl = () => { drawerCleanup?.(); drawerCleanup = undefined; };
   const start = async () => {
     if (!root || !isSafeHref(policyUrl) || policyUrl.trim() === "#") return;
-    const ast = options.ast ?? inferAstFromDOM(root, siteId);
-    const environment = options.environment ?? { context, prefersReducedMotion: context.reducedMotionPref, performanceTier: context.network === "slow" ? "constrained" as const : "standard" as const, surgeMode: false, localTimeZone: timeZone };
-    const parsed = new URL(policyUrl, location.href); const baseUrl = parsed.origin === location.origin ? "" : parsed.origin;
+    const ast = options.ast ?? inferAstFromDOM(root, siteId); activeAst = ast;
+    const environment = options.environment ?? { context, prefersReducedMotion: context.reducedMotionPref, performanceTier: context.network === "slow" ? "constrained" as const : "standard" as const, surgeMode: false, localTimeZone: timeZone }; activeEnvironment = environment;
+    const parsed = new URL(policyUrl, location.href);
     const policyEndpoint = /(?:\?|&)siteId=/.test(parsed.search) ? `${parsed.pathname}${parsed.search}` : `${parsed.pathname}${parsed.search ? `${parsed.search}&` : "?"}siteId=${encodeURIComponent(siteId)}`;
     const remote = await fetchRemotePolicy(siteId, { baseUrl, fetch: options.fetch, endpoint: policyEndpoint });
     if (stopped || !remote) return;
-    const eligible = remote.arms.filter(arm => verifyCandidateArm(ast, arm, environment).accepted);
+    activePolicy = remote.policy; const eligible = remote.arms.filter(arm => verifyCandidateArm(ast, arm, environment).accepted); activeArms = eligible;
     const sticky = readStickySelection(siteId); const stickyArm = sticky?.policyVersion === remote.policy.version ? eligible.find(arm => arm.id === sticky.armId) : undefined;
     const selectedId = stickyArm?.id ?? selectVariantForContext(context, eligible, remote.policy, { random: Math.random, now: Date.now }).armId;
     const chosen = eligible.find(arm => arm.id === selectedId);
     if (!chosen) return;
     current = { ...chosen, motionTier: resolveEffectiveMotionTier(chosen.motionTier, environment) };
     const applied = applyVariantToDOM(root, current, ast, environment); if (!applied.applied) return;
-    result.applied = true; result.armId = current.id;
+    result.applied = true; result.armId = current.id; subscribers.forEach(listener => listener());
     const matchingSticky = Boolean(stickyArm && sticky?.armId === current.id);
     const reusableSticky = matchingSticky && Boolean(sticky?.sessionId) && hasFreshSessionToken(sticky?.sessionToken);
     if (!reusableSticky) {
@@ -96,9 +109,10 @@ export function bootDynoFromScript(options: BootDynoOptions = {}): BootDynoResul
       void sendRemoteReward({ siteId, context, armId: current.id, reward, sessionId: selection.sessionId, sessionToken: selection.sessionToken, ...(upgrade ? { upgradeFromBounce: true } : {}) }, { baseUrl, fetch: options.fetch, endpoint: rewardEndpoint, keepalive: item.type === "bounce" });
     }); tracker.start();
   };
-  result.stop = () => { if (stopped) return; stopped = true; tracker?.stop(); if (root) restoreDOMState(root); };
+  result.stop = () => { if (stopped) return; stopped = true; tracker?.stop(); for (const cleanup of [...controlCleanups]) cleanup(); result.closeControl(); loaderCleanup?.(); loaderElement?.remove(); subscribers.clear(); if (root) restoreDOMState(root); };
   void start();
   const globalName = script?.dataset.dynoGlobal || "DynoDan"; (globalThis as typeof globalThis & Record<string, unknown>)[globalName] = result;
+  if (controlEnabled && typeof globalThis.location !== "undefined" && new URLSearchParams(globalThis.location.search).get("dyno_control") === "1") void result.openControl().catch(() => undefined);
   return result;
 }
 

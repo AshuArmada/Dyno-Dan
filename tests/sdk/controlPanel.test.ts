@@ -1,0 +1,59 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, createInitialPolicyState } from "../../src/engine";
+import { bootDynoFromScript, type DynoControlRuntimeBridge } from "../../src/sdk/exporter";
+import { mountOnSiteControlPanel } from "../../src/sdk/controlPanel";
+
+const ast = BUILTIN_TARGETS["motion-studio"];
+const arm = BUILTIN_ARM_CATALOG[ast.siteId][0];
+const context = { region: "US" as const, device: "desktop" as const, timeBucket: "day" as const, visitorType: "new" as const, network: "fast" as const, reducedMotionPref: false };
+const environment = { context, prefersReducedMotion: false, performanceTier: "standard" as const, surgeMode: false };
+const snapshot = { siteId: ast.siteId, syncMode: "remote-policy", activeArm: arm, motionTier: arm.motionTier, context: { ...context, timeZone: "UTC" }, ast, environment, policy: createInitialPolicyState([arm.id], 1), arms: [arm], recentEvents: [] };
+const bridge = (overrides: Partial<DynoControlRuntimeBridge> = {}) => ({ getSnapshot: () => snapshot, previewArm: vi.fn(() => true), admitArm: vi.fn(async () => true), resetPolicy: vi.fn(async () => undefined), clearStickiness: vi.fn(), subscribe: vi.fn(() => () => undefined), evolve: vi.fn(async () => [arm]), breed: vi.fn(async () => arm), ...overrides }) as unknown as DynoControlRuntimeBridge;
+afterEach(() => { document.body.replaceChildren(); sessionStorage.clear(); localStorage.clear(); history.replaceState({}, "", "/"); vi.restoreAllMocks(); });
+
+describe("lazy on-site control panel", () => {
+  it("does not load for regular visits, auto-opens only when requested, and respects disable switches", async () => {
+    const load = vi.fn(async () => ({ mount: vi.fn(() => () => undefined) }));
+    const normal = bootDynoFromScript({ root: document.body, controlUrl: "/dyno-control.global.js", loadControl: load }); await Promise.resolve(); expect(load).not.toHaveBeenCalled(); normal.stop();
+    history.replaceState({}, "", "/?dyno_control=1"); const auto = bootDynoFromScript({ root: document.body, controlUrl: "/dyno-control.global.js", loadControl: load }); await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1)); auto.stop();
+    history.replaceState({}, "", "/?dyno_control=1"); const off = document.createElement("script"); off.dataset.dynoControl = "off"; const disabled = bootDynoFromScript({ script: off, root: document.body, loadControl: load }); await Promise.resolve(); expect(load).toHaveBeenCalledTimes(1); disabled.stop();
+    const optionDisabled = bootDynoFromScript({ root: document.body, controlEnabled: false, loadControl: load }); await Promise.resolve(); expect(load).toHaveBeenCalledTimes(1); optionDisabled.stop();
+  });
+
+  it("isolates panel clicks, clears provider secrets on switch, and stores no secret", () => {
+    const host = document.createElement("main"); document.body.append(host); const listener = vi.fn(); host.addEventListener("click", listener);
+    const cleanup = mountOnSiteControlPanel(bridge(), host); const shadow = host.querySelector("[data-dyno-control-host]")?.shadowRoot; expect(shadow).toBeTruthy();
+    const key = shadow!.querySelector("input[placeholder='API key (memory only)']") as HTMLInputElement; key.value = "secret-value";
+    const provider = shadow!.querySelector("select[aria-label='LLM provider']") as HTMLSelectElement; provider.value = "ollama"; provider.dispatchEvent(new Event("change", { bubbles: true })); expect(key.value).toBe("");
+    [...shadow!.querySelectorAll("button")].find(button => button.textContent === "Refresh Snapshot")!.click(); expect(listener).not.toHaveBeenCalled(); expect(sessionStorage.length + localStorage.length).toBe(0); cleanup();
+  });
+
+  it("provides inline mount cleanup and releases it on stop", async () => {
+    const container = document.createElement("div"); document.body.append(container);
+    const boot = bootDynoFromScript({ root: document.body, controlEnabled: true, loadControl: async () => ({ mount: mountOnSiteControlPanel }) });
+    const unmount = await boot.mountControl(container); expect(container.querySelector("[data-dyno-control-host]")).toBeTruthy(); unmount(); expect(container.querySelector("[data-dyno-control-host]")).toBeNull();
+    await boot.mountControl(container); boot.stop(); expect(container.querySelector("[data-dyno-control-host]")).toBeNull();
+  });
+
+  it("evolves and previews verified variants, forwards admin tokens, and runs genetic breeding", async () => {
+    const host = document.createElement("main"); const section = document.createElement("section"); section.dataset.dynoSection = ast.primaryCtaId; const cta = document.createElement("button"); cta.dataset.dynoCta = "true"; section.append(cta); host.append(section); document.body.append(host);
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => { const url = String(input); calls.push({ url, init }); if (!init?.method || init.method === "GET") return new Response(JSON.stringify({ version: 1, siteId: ast.siteId, arms: [arm], policy: createInitialPolicyState([arm.id], 1), evolvedCount: 0, updatedAt: 1, sessionId: "sid" }), { status: 200 }); return new Response(JSON.stringify({ accepted: true }), { status: 200 }); });
+    const boot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, environment, context, fetch: fetchMock as typeof fetch, loadControl: async () => ({ mount: mountOnSiteControlPanel }) });
+    await vi.waitFor(() => expect(boot.applied).toBe(true)); const container = document.createElement("div"); document.body.append(container); await boot.mountControl(container); const shadow = container.querySelector("[data-dyno-control-host]")!.shadowRoot!;
+    (shadow.querySelector("input[placeholder='API key (memory only)']") as HTMLInputElement).value = "temporary-secret";
+    (shadow.querySelector("input[aria-label='Admin token (memory only)']") as HTMLInputElement).value = "admin-secret";
+    [...shadow.querySelectorAll("button")].find(button => button.textContent === "Evolve Variants with AI")!.click();
+    await vi.waitFor(() => expect(calls.some(call => call.url.endsWith("/api/arms/admit"))).toBe(true));
+    const previewSelect = shadow.querySelector("select[aria-label='Preview verified arm']") as HTMLSelectElement; previewSelect.value = arm.id; [...shadow.querySelectorAll("button")].find(button => button.textContent === "Preview Arm")!.click(); expect(boot.armId).toBe(arm.id);
+    [...shadow.querySelectorAll("button")].find(button => button.textContent === "Reset Policy")!.click(); [...shadow.querySelectorAll("button")].find(button => button.textContent === "Breed New Variant (Genetic)")!.click();
+    await vi.waitFor(() => expect(calls.some(call => call.url.endsWith("/api/reset"))).toBe(true));
+    expect(calls.filter(call => call.url.endsWith("/api/arms/admit") || call.url.endsWith("/api/reset")).every(call => new Headers(call.init?.headers).get("x-dyno-admin-token") === "admin-secret")).toBe(true);
+    const selectionKey = `dyno-dan-selection:${encodeURIComponent(ast.siteId)}`;
+    expect(sessionStorage.getItem(selectionKey)).toBeTruthy();
+    expect([...Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.getItem(sessionStorage.key(index) ?? "") ?? ""), ...Array.from({ length: localStorage.length }, (_, index) => localStorage.getItem(localStorage.key(index) ?? "") ?? "")].join("\n")).not.toMatch(/temporary-secret|admin-secret|apiKey|sessionToken/i);
+    [...shadow.querySelectorAll("button")].find(button => button.textContent === "Clear Stickiness")!.click();
+    expect(sessionStorage.getItem(selectionKey)).toBeNull(); expect(sessionStorage.length + localStorage.length).toBe(0);
+    boot.stop(); host.remove();
+  });
+});
