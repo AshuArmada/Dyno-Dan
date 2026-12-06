@@ -126,9 +126,10 @@ describe("portable DOM SDK", () => {
     expect(host.dataset.dynoDensity).toBe(candidate.density);
     expect(target.dataset.dynoCollapsed).toBe("true");
     expect(host.dataset.dynoRegionEvent).toMatch(/^us-/);
+    expect(host.dataset.dynoRegionEventName).toBeTruthy(); expect(host.style.getPropertyValue("--dyno-event-accent")).toBeTruthy();
     expect(heading.textContent).toBe("Revised heading"); expect(paragraph.textContent).toBe("Revised text");
     restoreDOMState(host);
-    expect(host.hasAttribute("data-dyno-density")).toBe(false); expect(host.hasAttribute("data-dyno-region-event")).toBe(false);
+    expect(host.hasAttribute("data-dyno-density")).toBe(false); expect(host.hasAttribute("data-dyno-region-event")).toBe(false); expect(host.hasAttribute("data-dyno-region-event-name")).toBe(false); expect(host.style.getPropertyValue("--dyno-event-accent")).toBe("");
     expect(target.hasAttribute("data-dyno-collapsed")).toBe(false);
     expect(heading.textContent).toBe("Original heading"); expect(paragraph.textContent).toBe("Original text");
     host.remove();

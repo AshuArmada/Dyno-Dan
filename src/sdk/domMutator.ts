@@ -21,7 +21,12 @@ export function applyVariantToDOM(root: HTMLElement, arm: MutationVariantArm, as
   const p = arm.themePalette;
   for (const [property, value] of [["--dyno-bg", p.background], ["--dyno-fg", p.foreground], ["--dyno-accent", p.accent], ["--dyno-cta-bg", p.ctaBackground], ["--dyno-cta-fg", p.ctaForeground], ["--dyno-density", arm.density], ["--dyno-layout", arm.layoutMode]]) setStyle(state, root, property, value);
   setAttribute(state, root, "data-dyno-layout", arm.layoutMode); setAttribute(state, root, "data-dyno-motion", verified.effectiveMotionTier ?? arm.motionTier); setAttribute(state, root, "data-dyno-cta-placement", arm.ctaPlacement); setAttribute(state, root, "data-dyno-density", arm.density);
-  const regionalEvent = resolveRegionalEvent(env.context.region, Date.now(), env.localTimeZone); if (regionalEvent) setAttribute(state, root, "data-dyno-region-event", regionalEvent.id ?? `${regionalEvent.region}-${regionalEvent.month}`);
+  const regionalEvent = resolveRegionalEvent(env.context.region, Date.now(), env.localTimeZone); if (regionalEvent) {
+    setAttribute(state, root, "data-dyno-region-event", regionalEvent.id ?? `${regionalEvent.region}-${regionalEvent.month}`);
+    setAttribute(state, root, "data-dyno-region-event-name", regionalEvent.name);
+    const eventTheme = regionalEvent.theme;
+    for (const [property, value] of [["--dyno-event-bg", eventTheme.background], ["--dyno-event-fg", eventTheme.foreground], ["--dyno-event-accent", eventTheme.accent], ["--dyno-event-cta-bg", eventTheme.ctaBackground], ["--dyno-event-cta-fg", eventTheme.ctaForeground]]) setStyle(state, root, property, value);
+  }
   const firstSection = root.querySelector<HTMLElement>("[data-dyno-section]");
   const host = firstSection?.parentElement ?? root;
   if (!host.matches("[data-dyno-lock], form, canvas, video")) {

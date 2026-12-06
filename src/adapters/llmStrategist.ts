@@ -45,15 +45,25 @@ function makeFallback(input: StrategistInput, digest: TelemetryDigest, now = Dat
   const locked = (id: string) => { const section = ast.sections.find(item => item.id === id); return section?.locked || section?.kind === "locked-scene"; };
   const lowSignal = Object.values(policy.contextPosteriors).flatMap(posteriors => Object.values(posteriors)).some(posterior => posterior.beta > posterior.alpha * 1.5);
   const constrained = environment.context.device === "mobile" || environment.context.network === "slow" || environment.performanceTier === "constrained"; const returning = environment.context.visitorType === "returning";
+  const event = resolveRegionalEvent(environment.context.region, now, environment.localTimeZone);
   const palette = base?.themePalette ?? { background: "#ffffff", foreground: "#172033", accent: "#2563eb", ctaBackground: "#173b82", ctaForeground: "#ffffff" };
-  const first: MutationVariantArm = { id: used.has("strategist-fast-path") ? "strategist-fast-path-2" : "strategist-fast-path", layoutMode: (constrained ? "compact-stack" : digest.winningTraits.layoutMode ?? "two-col-fast") as MutationVariantArm["layoutMode"], sectionOrder, collapsedIds: [], ctaPlacement: (constrained ? "sticky-bottom" : digest.winningTraits.ctaPlacement ?? (returning ? "full-width-fast" : "hero")) as MutationVariantArm["ctaPlacement"], themePalette: palette, density: (constrained ? "compact" : digest.winningTraits.density ?? "comfortable") as MutationVariantArm["density"], motionTier: digest.winningTraits.motionTier as MutationVariantArm["motionTier"] ?? "static-lite" };
+  const allowed = ast.metadata?.allowedCopy;
+  const approved = (key: string) => Array.isArray(allowed) ? allowed.includes(key) || allowed.includes(key.split(".")[0]) : Boolean(allowed && typeof allowed === "object" && Object.hasOwn(allowed, key) && (allowed as Record<string, unknown>)[key] === true);
+  const copyOverrides: Record<string, string> = {};
+  for (const section of ast.sections) {
+    if (section.locked || section.kind === "locked-scene" || section.required || section.id === ast.primaryCtaId) continue;
+    for (const field of ["heading", "text"] as const) {
+      const key = `${section.id}.${field}`;
+      if (approved(key) && environment.allowCopyOverrides !== false) copyOverrides[key] = field === "heading" ? (event ? `${event.name} highlights` : "Explore what matters") : (event ? `Discover ideas for ${event.name}.` : "See how this approach can help.");
+    }
+  }
+  const first: MutationVariantArm = { id: used.has("strategist-fast-path") ? "strategist-fast-path-2" : "strategist-fast-path", layoutMode: (constrained ? "compact-stack" : digest.winningTraits.layoutMode ?? "two-col-fast") as MutationVariantArm["layoutMode"], sectionOrder, collapsedIds: [], ctaPlacement: (constrained ? "sticky-bottom" : digest.winningTraits.ctaPlacement ?? (returning ? "full-width-fast" : "hero")) as MutationVariantArm["ctaPlacement"], themePalette: palette, density: (constrained ? "compact" : digest.winningTraits.density ?? "comfortable") as MutationVariantArm["density"], motionTier: digest.winningTraits.motionTier as MutationVariantArm["motionTier"] ?? "static-lite", ...(Object.keys(copyOverrides).length ? { copyOverrides } : {}) };
   const candidates = [first];
   if (!constrained && !environment.prefersReducedMotion && !environment.context.reducedMotionPref) {
     const movable = sectionOrder.filter(id => !locked(id)); const proofFirst = [...sectionOrder]; const proofId = proofFirst.find(id => ast.sections.find(section => section.id === id)?.kind === "proof");
     if (proofId) { const slots = proofFirst.map((id, index) => ({ id, index })).filter(item => !locked(item.id)).map(item => item.index); const ordered = [...movable].filter(id => id === proofId).concat(movable.filter(id => id !== proofId)); slots.forEach((slot, index) => { proofFirst[slot] = ordered[index]; }); }
-    candidates.push({ ...first, id: used.has("strategist-proof-first") ? "strategist-proof-first-2" : "strategist-proof-first", layoutMode: "split-hero", ctaPlacement: "hero", density: "spacious", sectionOrder: proofFirst });
+    candidates.push({ ...first, id: used.has("strategist-proof-first") ? "strategist-proof-first-2" : "strategist-proof-first", layoutMode: "split-hero", ctaPlacement: "hero", density: "spacious", sectionOrder: proofFirst, themePalette: event?.theme ?? (base?.themePalette.background === "#fffaf0" ? { background: "#f0f9ff", foreground: "#0c1b2a", accent: "#0369a1", ctaBackground: "#0c4a6e", ctaForeground: "#ffffff" } : { background: "#fffaf0", foreground: "#2b1808", accent: "#b45309", ctaBackground: "#92400e", ctaForeground: "#ffffff" }) });
   }
-  const event = resolveRegionalEvent(environment.context.region, now);
   const lagging = digest.laggingContexts[0];
   const reflection = lagging ? ` Prioritize lagging context ${lagging.contextKey} (${lagging.pulls.toFixed(1)} pulls, best rate ${(lagging.bestRate * 100).toFixed(0)}%).` : "";
   const insight = `${constrained ? "Mobile or slow-network contexts favor a compact, static path with a persistent primary CTA." : lowSignal ? "A deterministic test will explore a clearer proof order and faster CTA path." : "A deterministic baseline test will compare a faster CTA path with a proof-led presentation."}${reflection}${event ? ` Illustrative ${event.name} visual preset is available for ${event.region}.` : ""}`;

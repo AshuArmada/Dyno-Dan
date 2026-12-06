@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, createInitialPolicyState } from "../../src/engine";
+import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, createInitialPolicyState, verifyCandidateArm } from "../../src/engine";
 import { LLM_PROVIDER_PRESETS, proposeMutationVariants, resolveProviderPresets } from "../../src/adapters";
 import type { BanditContext, VerificationEnvironment } from "../../src/engine";
 
@@ -19,6 +19,15 @@ describe("LLM mutation strategist", () => {
   it("returns deterministic zero-key structured fallback output", async () => {
     const one = await proposeMutationVariants(input); const two = await proposeMutationVariants(input);
     expect(one).toEqual(two); expect(one.mode).toBe("fallback"); expect(one.insight).toMatch(/[A-Za-z]/); expect(one.acceptedArms[0]).toHaveProperty("sectionOrder");
+  });
+  it("proposes a regional palette and only approved contextual copy", async () => {
+    const section = ast.sections.find(item => !item.required && item.id !== ast.primaryCtaId && !item.locked)!;
+    const copyAst = { ...ast, metadata: { ...ast.metadata, allowedCopy: [`${section.id}.heading`] } };
+    const result = await proposeMutationVariants({ ...input, ast: copyAst, now: Date.parse("2026-12-10T12:00:00Z") });
+    const seasonal = result.acceptedArms.find(candidate => candidate.id === "strategist-proof-first");
+    expect(seasonal).toBeDefined(); expect(seasonal?.themePalette).not.toEqual(arms[0].themePalette);
+    expect(result.acceptedArms.some(candidate => candidate.copyOverrides?.[`${section.id}.heading`])).toBe(true);
+    for (const candidate of result.acceptedArms) expect(verifyCandidateArm(copyAst, candidate, environment).accepted).toBe(true);
   });
   it("keeps a locked scene pinned in fallback proposals and adds illustrative regional context", async () => {
     const studio = BUILTIN_TARGETS["motion-studio"]; const studioArms = [...BUILTIN_ARM_CATALOG["motion-studio"]];
