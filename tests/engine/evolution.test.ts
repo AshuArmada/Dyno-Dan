@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, createInitialPolicyState, evolveVariantGeneration, verifyCandidateArm } from "../../src/engine";
+import { admitVerifiedArms, buildTelemetryDigest, BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, computeWarmStartPrior, createInitialPolicyState, evolveVariantGeneration, verifyCandidateArm } from "../../src/engine";
 import type { BanditContext, MutationVariantArm } from "../../src/engine";
 
 const context: BanditContext = { region: "US", device: "desktop", timeBucket: "day", visitorType: "new", network: "fast", reducedMotionPref: false };
@@ -10,6 +10,36 @@ const arms = BUILTIN_ARM_CATALOG["cloud-saas"];
 const make = (seed: number, pool: readonly MutationVariantArm[] = arms) => evolveVariantGeneration({ ast, arms: pool, policy: createInitialPolicyState(pool.map(arm => arm.id)), environment, random: random(seed), now: () => 123 });
 
 describe("genetic arm evolution", () => {
+  it("warm starts candidates from matching structural traits and falls back cold", () => {
+    const policy = createInitialPolicyState(arms.map(arm => arm.id), 0);
+    const priors = policy.globalPriors as Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>;
+    priors[arms[0].id] = { armId: arms[0].id, alpha: 21, beta: 1, updatedAt: 0 };
+    priors[arms[2].id] = { armId: arms[2].id, alpha: 1, beta: 21, updatedAt: 0 };
+    const winner = computeWarmStartPrior({ ...arms[0], id: "candidate-winner" }, arms, policy, 0);
+    const loser = computeWarmStartPrior({ ...arms[2], id: "candidate-loser" }, arms, policy, 0);
+    expect(winner.alpha).toBeGreaterThan(loser.alpha);
+    expect(winner.alpha + winner.beta - 2).toBeLessThanOrEqual(2);
+    expect(computeWarmStartPrior({ ...arms[0], id: "cold" }, [], policy, 0)).toEqual({ armId: "cold", alpha: 1, beta: 1, updatedAt: 0 });
+  });
+  it("builds a decayed telemetry digest and admission prunes dominated arms while protecting baseline", () => {
+    const policy = createInitialPolicyState(arms.map(arm => arm.id), 0);
+    const priors = policy.globalPriors as Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>;
+    priors[arms[0].id] = { armId: arms[0].id, alpha: 25, beta: 1, updatedAt: 0 };
+    priors[arms[2].id] = { armId: arms[2].id, alpha: 1, beta: 31, updatedAt: 0 };
+    const contextKey = "US|mobile|day|new|slow|motion";
+    (policy.contextPosteriors as Record<string, Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>>)[contextKey] = { [arms[2].id]: { armId: arms[2].id, alpha: 1, beta: 31, updatedAt: 0 } };
+    const digest = buildTelemetryDigest(policy, arms, { now: 0, avoidArmIds: [arms[3].id] });
+    expect(digest.topArms[0]?.armId).toBe(arms[0].id);
+    expect(digest.laggingContexts[0]?.contextKey).toBe(contextKey);
+    expect(digest.winningTraits.layoutMode).toBe(arms[0].layoutMode);
+    expect(digest.avoidPatterns.map(item => item.armId)).toContain(arms[3].id);
+    const admission = admitVerifiedArms({ arms, policy, candidates: [{ ...arms[0], id: "new-candidate" }], maxPoolSize: arms.length, now: 0 });
+    expect(admission.admittedArmIds).toContain("new-candidate");
+    expect(admission.prunedArmIds).toContain(arms[2].id);
+    expect(admission.arms[0].id).toBe(arms[0].id);
+    expect(admission.policy.globalPriors).not.toHaveProperty(arms[2].id);
+    expect(admission.policy.contextPosteriors[contextKey]).not.toHaveProperty(arms[2].id);
+  });
   it("breeds deterministically and sends admitted offspring through verification", () => {
     const first = make(0.37); const second = make(0.37);
     expect(first).toEqual(second);

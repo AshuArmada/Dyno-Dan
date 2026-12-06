@@ -28,6 +28,30 @@ describe("LLM mutation strategist", () => {
     expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ headers: expect.objectContaining({ Authorization: "Bearer secret" }) });
     expect(JSON.stringify(result)).not.toContain("secret"); fetcher.mockRestore();
   });
+  it("reflects lagging contexts, winning traits, and avoided arms in endpoint and fallback output", async () => {
+    const baseNow = Date.parse("2026-06-01T00:00:00Z");
+    const policy = createInitialPolicyState(arms.map(arm => arm.id), baseNow);
+    const priors = policy.globalPriors as Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>;
+    priors[arms[0].id] = { armId: arms[0].id, alpha: 21, beta: 1, updatedAt: baseNow };
+    const laggingKey = "US|mobile|day|new|slow|motion";
+    (policy.contextPosteriors as Record<string, Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>>)[laggingKey] = { [arms[0].id]: { armId: arms[0].id, alpha: 1, beta: 5, updatedAt: baseNow } };
+    priors[arms[2].id] = { armId: arms[2].id, alpha: 1, beta: 9, updatedAt: baseNow };
+    const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ insight: "Reflective endpoint", candidates: [{ ...arms[0], id: "reflective" }] }) } }] }), { status: 200 }));
+    const requestInput = { ...input, policy, now: baseNow, avoidArmIds: [arms[2].id], llmConfig: { endpointUrl: "https://localhost.test/v1/chat", model: "local" } };
+    const endpoint = await proposeMutationVariants(requestInput);
+    const prompt = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)).messages[1].content;
+    const promptDigest = JSON.parse(prompt).telemetryDigest;
+    expect(promptDigest.laggingContexts[0].contextKey).toBe(laggingKey);
+    expect(promptDigest.winningTraits.layoutMode).toBe(arms[0].layoutMode);
+    expect(promptDigest.avoidPatterns.map((item: { armId: string }) => item.armId)).toContain(arms[2].id);
+    expect(endpoint.telemetryDigest).toEqual(promptDigest);
+    vi.mocked(globalThis.fetch).mockRestore();
+    const fallback = await proposeMutationVariants({ ...requestInput, llmConfig: undefined });
+    expect(fallback.mode).toBe("fallback");
+    expect(fallback.insight).toContain(laggingKey);
+    expect(fallback.telemetryDigest?.winningTraits.layoutMode).toBe(arms[0].layoutMode);
+    expect(fallback.telemetryDigest?.avoidPatterns.map(item => item.armId)).toContain(arms[2].id);
+  });
   it("falls back on invalid endpoint JSON and rejects unsafe proposals", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("not-json", { status: 200 }));
     const fallback = await proposeMutationVariants({ ...input, llmConfig: { endpointUrl: "https://localhost.test", model: "local", apiKey: "secret" } });

@@ -1,4 +1,4 @@
-import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, createInitialPolicyState, recordReward, validateAST, verifyCandidateArm, type BanditContext, type BanditPolicyState, type MutationVariantArm, type PersistedSiteState, type TargetSiteAST, type VerificationEnvironment } from "../src/engine";
+import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, admitVerifiedArms, createInitialPolicyState, recordReward, validateAST, verifyCandidateArm, type BanditContext, type BanditPolicyState, type MutationVariantArm, type PersistedSiteState, type TargetSiteAST, type VerificationEnvironment } from "../src/engine";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -120,8 +120,9 @@ export class PolicyStore {
     const canonical = this.canonical.get(input.siteId); if (!canonical || !verifyCandidateArm(canonical.ast, input.arm, input.environment).accepted) return { accepted: false };
     const current = this.getPolicy(input.siteId); if (!current) return { accepted: false };
     if (current.arms.some(arm => arm.id === input.arm.id)) return { accepted: true, state: current };
-    const now = this.now(); const arms = [...current.arms, structuredClone(input.arm)]; const globalPriors = Object.assign(Object.create(null), current.policy.globalPriors, { [input.arm.id]: { armId: input.arm.id, alpha: 1, beta: 1, updatedAt: now } });
-    const next = { ...current, arms, policy: { ...current.policy, globalPriors }, updatedAt: now }; this.data.sites[input.siteId] = next; this.persist(); return { accepted: true, state: structuredClone(next) };
+    const now = this.now(); const admission = admitVerifiedArms({ arms: current.arms, policy: current.policy, candidates: [structuredClone(input.arm)], now });
+    if (!admission.admittedArmIds.includes(input.arm.id)) return { accepted: false };
+    const next = { ...current, arms: admission.arms, policy: admission.policy, updatedAt: now }; this.data.sites[input.siteId] = next; this.persist(); return { accepted: true, state: structuredClone(next) };
   }
   resetSite(siteId: string): PersistedSiteState | undefined {
     if (!safeKey(siteId)) return undefined; const current = this.data.sites[siteId] ?? this.makeInitial(siteId); if (!current) return undefined;
