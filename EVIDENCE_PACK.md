@@ -70,6 +70,9 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 | **v2-27. SDK Persistence & 3-Tab Studio UX** | Fixed drawer open-state persistence across navigation, DOM switching/collapse, single-section genetic evolution, and 3-tab Control/Workbench UX | `gpt-6-luna` | `high` → `low` | `workspace-write` | `01a24bce-9386-7253-900c-3347aff11493` | `1e1d9b0` | [v2-stage-27-sdk-ux.md](evidence/stages/v2-stage-27-sdk-ux.md) |
 | **v2-27a. Independent Review** | `codex exec review --base fb4ef95` audit catching missing local-fallback initial apply and silent remote admission failures | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a24be1-272a-7b11-9017-c4726b698538` | — | [v2-stage-27-sdk-ux.md](evidence/stages/v2-stage-27-sdk-ux.md) |
 | **v2-27b. Review P2 Fixes** | Applied local-fallback arm selection/tracking, honest `admitArm` / status reporting on remote rejection, and regression tests | `gpt-6-luna` | `medium` | `workspace-write` | `01a24be3-2f80-7c51-b568-44b6cf5d8230` | `3551764` | [v2-stage-27-sdk-ux.md](evidence/stages/v2-stage-27-sdk-ux.md) |
+| **v2-28. Stage 27 Evidence Sync** | Synchronized Evidence Pack with Stage 27 SDK UX, review and fixes | `gpt-6-luna` | `low` | `workspace-write` | `01a24be9-80c9-76e1-8ce4-fd9311cbdcb2` | `45ddaca` | — |
+| **v2-29. Regional Palettes & Copy-Aware Fallback** | Region/season WCAG palettes, reversible event CSS/attribute hooks, and regional/copy-aware fallback strategist | `gpt-6-luna` | `medium` | `workspace-write` | `01a24c33-f783-7800-b932-4d51216b0ecd` | `810e42f` | [v2-stage-29-regional.md](evidence/stages/v2-stage-29-regional.md) |
+| **v2-29a. Independent Review** | `codex exec review --base 45ddaca` audit across regional palettes, DOM hooks, and fallback strategist | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a24c38-88c3-7ff1-a79d-559d09564517` | — | [v2-stage-29-regional.md](evidence/stages/v2-stage-29-regional.md) |
 
 ### Why This Model & Reasoning-Effort Discipline Matters
 - **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
@@ -95,14 +98,15 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 - **Independent Review Impact (`v2-23`):** `codex exec review` ([report](evidence/logs/v2-stage-23-review-report.md)) caught public `contextKey` posterior enumeration, leading to server-side `selectedArmId` selection.
 - **Independent Review (`v2-25`):** `codex exec review` ([report](evidence/logs/v2-stage-25-review-report.md)) passed cleanly with 0 actionable regressions.
 - **Independent Review Impact (`v2-27a` → `v2-27b`):** `codex exec review` ([report](evidence/logs/v2-stage-27-review-report.md)) caught 2 `[P2]` defects in `src/sdk/exporter.ts`: offline `!remote` initialization returning without applying a local fallback arm, and `admitArm` swallowing remote publishing rejections.
+- **Independent Review (`v2-29a`):** `codex exec review` ([report](evidence/logs/v2-stage-29-review-report.md)) passed cleanly with 0 actionable defects.
 
 ---
 
 ## 4. Verified Engineering Results (After Final Edits)
 
 - **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` â†’ **exit `0`** (covering `src/` and `tests/`).
-- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **13 test files passed (13), 105 tests passed (105)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `verification.test.ts`: 6, `siteAst.test.ts`: 4, `regionalEvents.test.ts`: 2, `evolution.test.ts`: 10, `policyStoreAdmit.test.ts`: 1, `llmStrategist.test.ts`: 11, `bandit.test.ts`: 10, `controlPanel.test.ts`: 12, `policyStore.test.ts`: 15, `domMutator.test.ts`: 18, `workbench.test.tsx`: 9).
-- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **51 modules transformed, built in `1.05s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
-- **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`70.0kb`) + lazy `dist/dyno-control.global.js` (`72.0kb`), verified isolated (`SDK_BUNDLE_ISOLATED=True`).
-- **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`53.9kb`).
+- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **13 test files passed (13), 107 tests passed (107)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `verification.test.ts`: 6, `siteAst.test.ts`: 4, `regionalEvents.test.ts`: 3, `evolution.test.ts`: 10, `policyStoreAdmit.test.ts`: 1, `llmStrategist.test.ts`: 12, `bandit.test.ts`: 10, `controlPanel.test.ts`: 12, `policyStore.test.ts`: 15, `domMutator.test.ts`: 18, `workbench.test.tsx`: 9).
+- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **51 modules transformed, built in `1.09s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
+- **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`71.5kb`) + lazy `dist/dyno-control.global.js` (`74.2kb`), verified isolated (`SDK_BUNDLE_ISOLATED=True`).
+- **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`54.9kb`).
 
