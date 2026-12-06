@@ -6,6 +6,27 @@ import App from "../../src/ui/App";
 afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); localStorage.clear(); });
 
 describe("v2 live workbench", () => {
+  it("opens the intro specimen, verifies live candidates and returns to the workbench", () => {
+    const { container } = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Intro" }));
+    expect(screen.getByRole("heading", { name: "Ship adaptive pages that cannot break accessibility." })).toBeInTheDocument();
+    expect(container.querySelector(".specimen-state")).toHaveTextContent("BLOCKED");
+    expect(screen.getByText("insufficient-contrast")).toBeInTheDocument();
+    expect(screen.getAllByText("missing-primary-cta").length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Verified Candidate (Admitted)" }));
+    expect(container.querySelector(".specimen-state")).toHaveTextContent("ADMITTED");
+    expect(screen.getByText("All live AST, contrast, CTA, link, and motion checks passed.")).toBeInTheDocument();
+
+    const regionSelect = screen.getByLabelText("Region");
+    const regionalReadout = container.querySelector(".intro-output-title small");
+    const nextRegion = (regionSelect as HTMLSelectElement).value === "IN" ? "US" : "IN";
+    fireEvent.change(regionSelect, { target: { value: nextRegion } });
+    expect(regionalReadout?.textContent).toMatch(new RegExp(`${nextRegion} · ${nextRegion.toLowerCase()}-`));
+
+    fireEvent.click(screen.getByRole("button", { name: "Launch Live Workbench →" }));
+    expect(screen.getByText("COHORT SIMULATOR")).toBeInTheDocument();
+  });
   it("switches targets/personas, runs cohorts and AI evolution, and exercises all guardrails", async () => {
     const { container } = render(<App />);
     const lockedBefore = () => container.querySelector('[data-dyno-section="studio-scene"]');
