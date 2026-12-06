@@ -55,12 +55,17 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 | **v2-16. Stage 15 Evidence Sync** | Synchronized Evidence Pack with Stage 15 audit and review records | `gpt-5.6-luna` | `low` | `workspace-write` | `01a243c2-9526-7f40-a8d6-6c1c9623b51f` | `377691c` | — |
 | **v2-17a. Multi-Provider Brain 1 & Review** | Configurable Gemini/OpenAI/Anthropic/OpenRouter/Groq/Ollama/custom Brain 1 providers, UI selector, and `codex exec review` | `gpt-6-luna` | `high` | `workspace-write` + `review` | `01a243c9-8a7d-7030-8a03-4b13639673b8` / `01a243cf-f5fb-7540-9efe-5ab275a733ce` | — | [v2-stage-17-llm-providers.md](evidence/stages/v2-stage-17-llm-providers.md) |
 | **v2-17b. Provider Key Isolation Fix** | Clear in-memory `apiKey` on provider switch and verify UI isolation | `gpt-5.6-luna` | `medium` | `workspace-write` | `01a243d1-2606-7c42-adb5-8eea48ef6ead` | `21f2e48` | [v2-stage-17-llm-providers.md](evidence/stages/v2-stage-17-llm-providers.md) |
+| **v2-18. Stage 17 Evidence Sync** | Synchronized Evidence Pack with Brain 1 multi-provider records | `gpt-5.6-luna` | `low` | `workspace-write` | `01a243d2-d739-7aa1-bf44-0caf7bc395eb` | `fc942ce` | — |
+| **v2-19. Lazy On-Site Shadow DOM Control** | Lazy `dyno-control.global.js`, Shadow DOM drawer, Brain 1/genetic/admin runtime bridge, and SDK isolation tests | `gpt-6-luna` | `high` → `medium` | `workspace-write` | `01a24a83-fb59-7c43-a0d1-f0df40e3d4b2` | `ac5f320` | [v2-stage-19-control-panel.md](evidence/stages/v2-stage-19-control-panel.md) |
+| **v2-20. Brain 1–2 Coordination Loop** | `telemetryDigest`, quadratic trait warm-start priors, unified auto-pruning (`admitVerifiedArms`), and tests | `gpt-6-luna` | `high` → `medium` | `workspace-write` | `01a24a94-2d25-7332-b14d-52e6511182c7` | `9b98177` | [v2-stage-20-brain-coordination.md](evidence/stages/v2-stage-20-brain-coordination.md) |
+| **v2-21a. Independent Review** | Full `--base fc942ce` diff audit across Stage 19–20 (`codex exec review`) | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a24a9e-51d3-7af1-a759-e52f6ef972c0` | — | [v2-stage-21-review-fixes.md](evidence/stages/v2-stage-21-review-fixes.md) |
+| **v2-21b. Review P2 Fixes** | Fix inline vs floating `:host` mount, server `contextKey` pruning, stopped-mid-load guard, and regression tests | `gpt-6-luna` | `medium` | `workspace-write` | `01a24aa0-a946-7b51-8f44-8dadb369ef0e` | `53c704d` | [v2-stage-21-review-fixes.md](evidence/stages/v2-stage-21-review-fixes.md) |
 
 ### Why This Model & Reasoning-Effort Discipline Matters
 - **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
 - **`gpt-5.6-luna` (`medium`):** Used for interface-bound SDK/UI implementation (`v2-3`, `v2-4`), initial test generation (`v2-5`), and targeted review-finding fixes (`v2-6b`).
 - **`gpt-5.6-luna` (`low`):** Used strictly for bounded, deterministic tasks: test-selector alignment (`v2-5`) and documentation updates (`v2-7`).
-- **Stage 18 docs sync (`gpt-5.6-luna`, `low`, Thread `01a243d2-d739-7aa1-bf44-0caf7bc395eb`):** Updated `EVIDENCE_PACK.md` and the Stage 17 records.
+- **Stage 22 docs sync (`gpt-6-luna`, `low`):** Synchronized Stage 19–21 records in `EVIDENCE_PACK.md` and the Codex Evidence Pack documents.
 
 ---
 
@@ -76,13 +81,14 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 - **Independent Review Impact (`v2-13a` → `v2-13b`):** `codex exec review` ([report](evidence/logs/v2-stage-13-review-report.md)) caught 2 `[P2]` defects: configurable absolute deployment URLs in `src/sdk/exporter.ts`, and the ignored documented `DYNO_TOKEN_SECRET` environment variable in `server/index.ts`.
 - **Independent Review Impact (`v2-15`):** `codex exec review` ([report](evidence/logs/v2-stage-15-review-report.md)) caught 2 `[P2]` defects: expired sticky token renewal in `src/sdk/exporter.ts`, and injected-clock token verification in `server/index.ts`.
 - **Independent Review Impact (`v2-17`):** `codex exec review` ([report](evidence/logs/v2-stage-17-review-report.md)) caught cross-provider API key retention on preset switches in `src/ui/IntelligenceInspector.tsx`.
+- **Independent Review Impact (`v2-21`):** `codex exec review` ([report](evidence/logs/v2-stage-21-review-report.md)) caught all 3 `[P2]` findings: `controlPanel.ts` `:host` positioning, `policyStore.ts` `contextKey` pruning, and `exporter.ts` async `stopped` guard.
 
 ---
 
 ## 4. Verified Engineering Results (After Final Edits)
 
 - **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` → **exit `0`** (covering `src/` and `tests/`).
-- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **11 test files passed (11), 82 tests passed (82)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `verification.test.ts`: 6, `siteAst.test.ts`: 4, `evolution.test.ts`: 7, `regionalEvents.test.ts`: 2, `llmStrategist.test.ts`: 9, `bandit.test.ts`: 10, `policyStore.test.ts`: 13, `domMutator.test.ts`: 16, `workbench.test.tsx`: 8).
-- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **51 modules transformed, built in `1.12s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
-- **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`53.1kb`).
-- **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`43.2kb`).
+- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **13 test files passed (13), 94 tests passed (94)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `verification.test.ts`: 6, `siteAst.test.ts`: 4, `regionalEvents.test.ts`: 2, `evolution.test.ts`: 9, `policyStoreAdmit.test.ts`: 1, `llmStrategist.test.ts`: 10, `bandit.test.ts`: 10, `controlPanel.test.ts`: 6, `policyStore.test.ts`: 14, `domMutator.test.ts`: 17, `workbench.test.tsx`: 8).
+- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **51 modules transformed, built in `1.09s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
+- **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`66.9kb`) + lazy `dist/dyno-control.global.js` (`50.0kb`), verified isolated (`SDK_BUNDLE_ISOLATED=True`).
+- **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`49.5kb`).
