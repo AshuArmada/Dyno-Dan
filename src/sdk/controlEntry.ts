@@ -1,4 +1,4 @@
 import { mountOnSiteControlPanel } from "./controlPanel";
 
-export { mountOnSiteControlPanel };
+export { mountOnSiteControlPanel, mountOnSiteControlPanel as mount };
 (globalThis as Record<string, unknown>).DynoDanControl = { mount: mountOnSiteControlPanel };

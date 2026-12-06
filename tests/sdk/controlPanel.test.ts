@@ -16,6 +16,36 @@ const bridge = (overrides: Partial<DynoControlRuntimeBridge> = {}) => {
 afterEach(() => { document.body.replaceChildren(); document.querySelectorAll("[data-dyno-control-host]").forEach(element => element.remove()); sessionStorage.clear(); localStorage.clear(); history.replaceState({}, "", "/"); vi.restoreAllMocks(); });
 
 describe("lazy on-site control panel", () => {
+  it("applies a verified local variant when the shared policy is unavailable", async () => {
+    const host = document.createElement("main");
+    const boot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, environment, context, fetch: vi.fn(async () => new Response("unavailable", { status: 503 })) as typeof fetch });
+    await vi.waitFor(() => expect(boot.applied).toBe(true));
+    expect(boot.applied).toBe(true);
+    expect(boot.armId).toBeTruthy();
+    boot.stop();
+  });
+
+  it("keeps rejected remote admissions previewed locally and reports the rejection", async () => {
+    const host = document.createElement("main"); const section = document.createElement("section"); section.dataset.dynoSection = ast.primaryCtaId; const cta = document.createElement("button"); cta.dataset.dynoCta = "true"; section.append(cta); host.append(section); document.body.append(host);
+    const calls: string[] = []; let runtime: DynoControlRuntimeBridge | undefined;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => { const url = String(input); calls.push(url); if (url.endsWith("/api/arms/admit")) return new Response(JSON.stringify({ ok: false, error: "Unauthorized" }), { status: 401 }); return new Response(JSON.stringify({ version: 1, siteId: ast.siteId, arms: [arm], policy: createInitialPolicyState([arm.id], 1), evolvedCount: 0, updatedAt: 1, sessionId: "sid" }), { status: 200 }); });
+    const boot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, environment, context, fetch: fetchMock as typeof fetch, loadControl: async () => ({ mount: (value, target) => { runtime = value; return mountOnSiteControlPanel(value, target); } }) });
+    await vi.waitFor(() => expect(boot.applied).toBe(true));
+    const container = document.createElement("div"); document.body.append(container); await boot.mountControl(container);
+    const shadow = container.querySelector("[data-dyno-control-host]")!.shadowRoot!;
+    (shadow.querySelector("input[aria-label='Admin token (memory only)']") as HTMLInputElement).value = "bad-token";
+    [...shadow.querySelectorAll("button")].find(button => button.textContent === "Breed New Variant (Genetic)")!.click();
+    await vi.waitFor(() => expect(calls.some(url => url.endsWith("/api/arms/admit"))).toBe(true));
+    await vi.waitFor(() => expect(shadow.textContent).toContain("Previewing locally, but shared server rejected publishing (check Admin Token)."));
+    expect(boot.armId).not.toBe(arm.id);
+    expect(runtime?.getSnapshot().recentEvents?.at(-1)).toMatchObject({ type: "remote-admit-failed" });
+    const direct = { ...arm, id: "direct-rejected-arm" };
+    await expect(runtime!.admitArm(direct, "bad-token")).resolves.toBe(false);
+    expect(runtime!.getSnapshot().activeArm?.id).toBe(direct.id);
+    expect(runtime!.getSnapshot().recentEvents?.at(-1)).toMatchObject({ type: "remote-admit-failed", armId: direct.id });
+    boot.stop(); host.remove();
+  });
+
   it("does not load for regular visits, auto-opens only when requested, and respects disable switches", async () => {
     const load = vi.fn(async () => ({ mount: vi.fn(() => () => undefined) }));
     const normal = bootDynoFromScript({ root: document.body, controlUrl: "/dyno-control.global.js", loadControl: load }); await Promise.resolve(); expect(load).not.toHaveBeenCalled(); normal.stop();
