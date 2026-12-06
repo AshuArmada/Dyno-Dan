@@ -9,7 +9,7 @@ const context = { region: "US" as const, device: "desktop" as const, timeBucket:
 const environment = { context, prefersReducedMotion: false, performanceTier: "standard" as const, surgeMode: false };
 const snapshot = { siteId: ast.siteId, syncMode: "remote-policy", activeArm: arm, motionTier: arm.motionTier, context: { ...context, timeZone: "UTC" }, ast, environment, policy: createInitialPolicyState([arm.id], 1), arms: [arm], recentEvents: [] };
 const bridge = (overrides: Partial<DynoControlRuntimeBridge> = {}) => {
-  const runtime = { getSnapshot: () => snapshot, adminAuthorized: false, authorizeAdmin: vi.fn(async () => ({ ok: false, error: "Admin authorization failed." })), previewArm: vi.fn(() => true), admitArm: vi.fn(async () => true), resetPolicy: vi.fn(async () => undefined), clearStickiness: vi.fn(), subscribe: vi.fn(() => () => undefined), evolve: vi.fn(async () => [arm]), breed: vi.fn(async () => arm) };
+  const runtime = { getSnapshot: () => snapshot, adminAuthorized: false, authorizeAdmin: vi.fn(async () => ({ ok: false, error: "Admin authorization failed." })), previewArm: vi.fn(() => true), admitArm: vi.fn(async () => true), resetPolicy: vi.fn(async () => undefined), clearStickiness: vi.fn(), closeControl: vi.fn(), subscribe: vi.fn(() => () => undefined), evolve: vi.fn(async () => [arm]), breed: vi.fn(async () => arm) };
   Object.defineProperties(runtime, Object.getOwnPropertyDescriptors(overrides));
   return runtime as unknown as DynoControlRuntimeBridge;
 };
@@ -60,6 +60,27 @@ describe("lazy on-site control panel", () => {
     const inlineHost = container.querySelector("[data-dyno-control-host]")!;
     expect(inlineHost.classList.contains("floating")).toBe(false);
     boot.stop();
+  });
+
+  it("keeps the floating drawer open through stop and clears it only on explicit close", async () => {
+    const siteId = "spa-site"; const key = `dyno-control-open:${encodeURIComponent(siteId)}`; const mount = vi.fn(mountOnSiteControlPanel); const loadControl = async () => ({ mount });
+    const first = bootDynoFromScript({ root: document.body, siteId, loadControl }); await first.openControl(); expect(sessionStorage.getItem(key)).toBe("1"); first.stop(); expect(sessionStorage.getItem(key)).toBe("1");
+    const second = bootDynoFromScript({ root: document.body, siteId, loadControl }); await vi.waitFor(() => expect(mount).toHaveBeenCalledTimes(2)); expect(document.querySelector("[data-dyno-control-host]")).toBeTruthy();
+    const shadow = document.querySelector("[data-dyno-control-host]")!.shadowRoot!; [...shadow.querySelectorAll("button")].find(button => button.textContent === "Close")!.click(); expect(sessionStorage.getItem(key)).toBeNull(); expect(document.querySelector("[data-dyno-control-host]")).toBeNull(); second.stop();
+  });
+
+  it("runs the Test & Insights sandbox without changing live persistence", () => {
+    const cleanup = mountOnSiteControlPanel(bridge()); const shadow = document.querySelector("[data-dyno-control-host]")!.shadowRoot!;
+    [...shadow.querySelectorAll<HTMLButtonElement>("[role=tab]")].find(button => button.textContent === "Test & Insights")!.click();
+    [...shadow.querySelectorAll("button")].find(button => button.textContent === "Run Site Simulation")!.click();
+    expect(shadow.textContent).toContain("Simulated 50 visitors"); expect(sessionStorage.length + localStorage.length).toBe(0); cleanup();
+  });
+
+  it("previews a selected arm immediately from both the selector and variant cards", () => {
+    const second = { ...arm, id: "second-verified-arm" }; const runtime = bridge({ getSnapshot: () => ({ ...snapshot, arms: [arm, second] }) });
+    const cleanup = mountOnSiteControlPanel(runtime); const shadow = document.querySelector("[data-dyno-control-host]")!.shadowRoot!;
+    const select = shadow.querySelector("select[aria-label='Preview verified arm']") as HTMLSelectElement; select.value = second.id; select.dispatchEvent(new Event("change", { bubbles: true })); expect(runtime.previewArm).toHaveBeenCalledWith(second);
+    [...shadow.querySelectorAll<HTMLButtonElement>("button")].find(button => button.getAttribute("aria-label") === `Preview variant ${arm.id}`)!.click(); expect(runtime.previewArm).toHaveBeenCalledWith(arm); cleanup();
   });
 
   it("does not mount a control panel if stopped while its bundle is loading", async () => {

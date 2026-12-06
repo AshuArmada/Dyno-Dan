@@ -46,6 +46,14 @@ describe("portable DOM SDK", () => {
     expect(host.style.flexDirection).toBe("");
     host.remove();
   });
+  it("hides collapsed movable sections and restores prior display and text when switching arms", () => {
+    const host = root(); const section = ast.sections.find(item => !item.locked && item.kind !== "locked-scene" && !item.required && item.id !== ast.primaryCtaId)!; const target = host.querySelector<HTMLElement>(`[data-dyno-section="${section.id}"]`)!; target.style.display = "grid";
+    const collapsed = { ...arm, id: "collapsed-test", collapsedIds: [section.id], copyOverrides: { [`${section.id}.heading`]: "Temporary heading" } };
+    expect(applyVariantToDOM(host, collapsed, ast, { ...env, allowCopyOverrides: true }).applied).toBe(true); expect(target.style.display).toBe("none"); expect(target.dataset.dynoCollapsed).toBe("true");
+    restoreDOMState(host); expect(target.style.display).toBe("grid"); expect(target.hasAttribute("data-dyno-collapsed")).toBe(false);
+    const heading = target.querySelector("h1,h2,h3,h4,h5,h6"); if (heading) expect(heading.textContent).not.toBe("Temporary heading");
+    host.remove();
+  });
   it("supports session stickiness, secret-free policy export, and safe embed snippets", async () => {
     const { readStickySelection, writeStickySelection } = await import("../../src/sdk");
     writeStickySelection({ armId: "a", policyVersion: 1, contextKey: "US|desktop|day|new|fast|motion", rewardState: "bounced" }); expect(readStickySelection()?.armId).toBe("a"); expect(readStickySelection()?.rewardState).toBe("bounced"); expect(readStickySelection()?.sessionId).toBeTruthy();

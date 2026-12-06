@@ -36,7 +36,7 @@ export function applyVariantToDOM(root: HTMLElement, arm: MutationVariantArm, as
     if (section.locked || section.kind === "locked-scene") continue;
     const selectorId = section.id.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     const nodes = root.querySelectorAll<HTMLElement>(`[data-dyno-section="${selectorId}"]`);
-    for (const node of nodes) { setAttribute(state, node, "data-dyno-motion", verified.effectiveMotionTier ?? arm.motionTier); setAttribute(state, node, "data-dyno-cta-placement", arm.ctaPlacement); if (order.has(section.id)) { recordStyle(state, node, "order"); node.style.order = String(order.get(section.id)); } if (arm.collapsedIds.includes(section.id)) setAttribute(state, node, "data-dyno-collapsed", "true"); }
+    for (const node of nodes) { setAttribute(state, node, "data-dyno-motion", verified.effectiveMotionTier ?? arm.motionTier); setAttribute(state, node, "data-dyno-cta-placement", arm.ctaPlacement); if (order.has(section.id)) { recordStyle(state, node, "order"); node.style.order = String(order.get(section.id)); } if (arm.collapsedIds.includes(section.id) && section.kind !== "cta" && !section.required) { setAttribute(state, node, "data-dyno-collapsed", "true"); setStyle(state, node, "display", "none"); } }
   }
   const firstSectionIndex = Array.from(host.children).findIndex(item => item instanceof HTMLElement && item.hasAttribute("data-dyno-section"));
   for (const [index, sibling] of Array.from(host.children).entries()) {
