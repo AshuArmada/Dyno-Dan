@@ -3,6 +3,7 @@ import { verifyCandidateArm, isValidMutationArmShape, resolveRegionalEvent, buil
 
 export type LLMProviderId = "gemini" | "openai" | "anthropic" | "ollama" | "openrouter" | "groq" | "custom";
 export interface LLMProviderPreset { id: LLMProviderId; label: string; defaultEndpointUrl: string; defaultModel: string; requiresApiKey: boolean }
+// Preset model names are point-in-time defaults; applications should keep them current or override them.
 export const LLM_PROVIDER_PRESETS: readonly LLMProviderPreset[] = [
   { id: "openai", label: "OpenAI", defaultEndpointUrl: "https://api.openai.com/v1/chat/completions", defaultModel: "gpt-4o-mini", requiresApiKey: true },
   { id: "gemini", label: "Google Gemini", defaultEndpointUrl: "https://generativelanguage.googleapis.com/v1beta", defaultModel: "gemini-2.5-flash", requiresApiKey: true },
@@ -12,13 +13,24 @@ export const LLM_PROVIDER_PRESETS: readonly LLMProviderPreset[] = [
   { id: "ollama", label: "Ollama (Local)", defaultEndpointUrl: "http://localhost:11434/v1/chat/completions", defaultModel: "llama3.2", requiresApiKey: false },
   { id: "custom", label: "Custom OpenAI-Compatible", defaultEndpointUrl: "", defaultModel: "", requiresApiKey: true },
 ];
+export type LLMProviderOverrideMap = Partial<Record<LLMProviderId, string | Partial<Pick<LLMProviderPreset, "defaultModel" | "defaultEndpointUrl">>>>;
+export function resolveProviderPresets(overrides?: LLMProviderOverrideMap): readonly LLMProviderPreset[] {
+  const runtime = (globalThis as typeof globalThis & { __DYNO_LLM_PRESETS__?: unknown }).__DYNO_LLM_PRESETS__;
+  const validRuntime: LLMProviderOverrideMap = {};
+  if (runtime && typeof runtime === "object" && !Array.isArray(runtime)) for (const [id, value] of Object.entries(runtime)) {
+    if (!["gemini", "openai", "anthropic", "ollama", "openrouter", "groq", "custom"].includes(id)) continue;
+    if (typeof value === "string" && value.trim()) validRuntime[id as LLMProviderId] = value.trim();
+    else if (value && typeof value === "object" && !Array.isArray(value)) { const item = value as Record<string, unknown>; const normalized: Partial<Pick<LLMProviderPreset, "defaultModel" | "defaultEndpointUrl">> = {}; if (typeof item.defaultModel === "string" && item.defaultModel.trim()) normalized.defaultModel = item.defaultModel.trim(); if (typeof item.defaultEndpointUrl === "string") normalized.defaultEndpointUrl = item.defaultEndpointUrl.trim(); if (Object.keys(normalized).length) validRuntime[id as LLMProviderId] = normalized; }
+  }
+  return LLM_PROVIDER_PRESETS.map(preset => { const override = overrides?.[preset.id] ?? validRuntime[preset.id]; if (typeof override === "string") return { ...preset, defaultModel: override }; if (override) return { ...preset, ...override }; return preset; });
+}
 export interface LLMConfig { provider?: LLMProviderId; endpointUrl?: string; model?: string; apiKey?: string }
 export interface StrategistInput { ast: TargetSiteAST; policy: BanditPolicyState; existingArms: MutationVariantArm[]; environment: VerificationEnvironment; llmConfig?: LLMConfig; avoidArmIds?: readonly string[] }
 export interface RejectedCandidate { candidate: unknown; issues: VerificationIssue[] }
 export interface StrategistResult { insight: string; acceptedArms: MutationVariantArm[]; rejectedCandidates: RejectedCandidate[]; mode: "endpoint" | "fallback"; provider?: LLMProviderId; telemetryDigest?: TelemetryDigest }
 
 const SYSTEM_PROMPT = "You are a guarded UX mutation strategist. Return strict JSON only. Prioritize laggingContexts, reuse winningTraits where appropriate, and avoid patterns listed in avoidPatterns.";
-const presetFor = (id: LLMProviderId) => LLM_PROVIDER_PRESETS.find(preset => preset.id === id)!;
+const presetFor = (id: LLMProviderId) => resolveProviderPresets().find(preset => preset.id === id)!;
 function gateCandidates(ast: TargetSiteAST, candidates: unknown[], environment: VerificationEnvironment): Pick<StrategistResult, "acceptedArms" | "rejectedCandidates"> {
   const acceptedArms: MutationVariantArm[] = []; const rejectedCandidates: RejectedCandidate[] = [];
   for (const candidate of candidates) {

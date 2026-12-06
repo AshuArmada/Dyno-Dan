@@ -44,6 +44,7 @@ export class PolicyStore {
           const config = this.canonical.get(siteId);
           if (!safeKey(siteId) || !config || !record(state) || Object.keys(state).some(key => forbidden.has(key)) || state.siteId !== siteId || state.version !== 1 || !Array.isArray(state.arms) || !record(state.policy) || !Number.isInteger(state.evolvedCount) || (state.evolvedCount as number) < 0 || typeof state.updatedAt !== "number" || !Number.isFinite(state.updatedAt)) continue;
           if (!state.arms.every(arm => record(arm) && safeKey(String(arm.id)) && verifyCandidateArm(config.ast, arm as unknown as MutationVariantArm, defaultEnvironment).accepted)) continue;
+          if (state.retiredArmIds !== undefined && (!Array.isArray(state.retiredArmIds) || !state.retiredArmIds.every(id => typeof id === "string" && safeKey(id)))) continue;
           const policy = state.policy;
           if (typeof policy.version !== "number" || !Number.isInteger(policy.version) || policy.version < 1 || typeof policy.decayFactor !== "number" || !Number.isFinite(policy.decayFactor) || policy.decayFactor < 0 || policy.decayFactor > 1 || !record(policy.globalPriors) || !record(policy.contextPosteriors)) continue;
           if (Object.keys(policy.globalPriors).some(key => !safeKey(key)) || !Object.entries(policy.globalPriors).every(([key, posterior]) => validPosterior(posterior, key))) continue;
@@ -103,9 +104,11 @@ export class PolicyStore {
   }
   recordSessionReward(input: RecordSessionRewardInput): { accepted: boolean; state?: PersistedSiteState } {
     if (!safeKey(input.siteId) || !safeKey(input.armId) || !safeKey(input.sessionId) || (input.reward !== 0 && input.reward !== 1)) return { accepted: false };
-    const state = this.getPolicy(input.siteId); if (!state || !state.arms.some(arm => arm.id === input.armId)) return { accepted: false };
+    const state = this.getPolicy(input.siteId); if (!state) return { accepted: false };
     const now = this.now(); if (this.pruneSessionRewards(input.siteId, now)) this.persist();
     const ledger = this.data.sessionRewards[input.siteId] ?? (this.data.sessionRewards[input.siteId] = Object.create(null) as Record<string, SessionReward>); const prior = ledger[input.sessionId];
+    const admitted = state.arms.some(arm => arm.id === input.armId) || state.retiredArmIds?.includes(input.armId) || prior?.armId === input.armId;
+    if (!admitted) return { accepted: false };
     if (prior?.rewardState === "converted") return { accepted: true, state };
     if (input.reward === 0 && prior) return { accepted: true, state };
     if (prior && (prior.armId !== input.armId || prior.policyVersion !== state.policy.version)) return { accepted: false };
@@ -122,11 +125,12 @@ export class PolicyStore {
     if (current.arms.some(arm => arm.id === input.arm.id)) return { accepted: true, state: current };
     const now = this.now(); const admission = admitVerifiedArms({ arms: current.arms, policy: current.policy, candidates: [structuredClone(input.arm)], now, contextKey: encodeContextKey(input.environment.context) });
     if (!admission.admittedArmIds.includes(input.arm.id)) return { accepted: false };
-    const next = { ...current, arms: admission.arms, policy: admission.policy, updatedAt: now }; this.data.sites[input.siteId] = next; this.persist(); return { accepted: true, state: structuredClone(next) };
+    const retiredArmIds = [...new Set([...(current.retiredArmIds ?? []), ...admission.prunedArmIds])].filter(safeKey).slice(-32);
+    const next = { ...current, arms: admission.arms, policy: admission.policy, retiredArmIds, updatedAt: now }; this.data.sites[input.siteId] = next; this.persist(); return { accepted: true, state: structuredClone(next) };
   }
   resetSite(siteId: string): PersistedSiteState | undefined {
     if (!safeKey(siteId)) return undefined; const current = this.data.sites[siteId] ?? this.makeInitial(siteId); if (!current) return undefined;
     const now = this.now(); const version = current.policy.version + 1; const policy: BanditPolicyState = { ...createInitialPolicyState(current.arms.map(arm => arm.id), now, current.policy.decayFactor), version };
-    const next = { ...current, policy, evolvedCount: 0, updatedAt: now }; this.data.sites[siteId] = next; delete this.data.sessionRewards[siteId]; this.persist(); return structuredClone(next);
+    const next = { ...current, policy, evolvedCount: 0, retiredArmIds: [], updatedAt: now }; this.data.sites[siteId] = next; delete this.data.sessionRewards[siteId]; this.persist(); return structuredClone(next);
   }
 }

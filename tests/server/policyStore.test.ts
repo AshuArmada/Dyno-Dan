@@ -40,8 +40,13 @@ describe("shared policy backend", () => {
       const reward = { siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: policy.sessionId, sessionToken: policy.sessionToken };
       expect((await post("/api/reward", { ...reward, sessionToken: "bad" })).status).toBe(401);
       expect((await post("/api/reward", reward)).ok).toBe(true);
-      const upgrade = await post("/api/reward", { ...reward, reward: 1, upgradeFromBounce: true }); expect(upgrade.ok).toBe(true);
-      const state = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}`)).json();
+      const upgrade = await post("/api/reward", { ...reward, reward: 1, upgradeFromBounce: true }); expect(upgrade.ok).toBe(true); expect(await upgrade.json()).toEqual({ accepted: true });
+      const publicState = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}`)).json() as { policy: { contextPosteriors: Record<string, unknown> }; evolvedCount: number };
+      expect(publicState.policy.contextPosteriors).toEqual({}); expect(publicState.evolvedCount).toBe(0);
+      const bucketState = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}&contextKey=${encodeURIComponent(encodeContextKey(context))}`)).json() as { policy: { contextPosteriors: Record<string, unknown> } };
+      expect(Object.keys(bucketState.policy.contextPosteriors)).toEqual([encodeContextKey(context)]);
+      expect((await fetch(`${base}/api/policy?siteId=${ast.siteId}&admin=1`)).status).toBe(401);
+      const state = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}&admin=1`, { headers: { "x-dyno-admin-token": "test-admin-secret" } })).json();
       expect(state.policy.contextPosteriors[encodeContextKey(context)][arm.id]).toMatchObject({ alpha: 2, beta: 1 });
       const unsafe = { ...arm, sectionOrder: arm.sectionOrder.filter(id => id !== ast.primaryCtaId) };
       const rejected = await post("/api/arms/admit", { siteId: ast.siteId, arm: unsafe, ast, environment }, { authorization: "Bearer test-admin-secret" }); expect(rejected.status).toBe(422);
@@ -100,6 +105,15 @@ describe("shared policy backend", () => {
     await store.flush(); expect(existsSync(path)).toBe(true);
     const unknownPath = dataFile(); const unknownStore = new PolicyStore(unknownPath); expect(unknownStore.getPolicy("unknown-site")).toBeUndefined(); await unknownStore.flush(); expect(existsSync(unknownPath)).toBe(false);
   });
+  it("accepts bounce and click upgrades for retired arms but rejects never-admitted arms", async () => {
+    const path = dataFile(); const store = new PolicyStore(path); const state = store.getPolicy(ast.siteId)!; await store.flush();
+    writeFileSync(path, JSON.stringify({ sites: { [ast.siteId]: { ...state, retiredArmIds: ["retired-arm"] } }, sessionRewards: {} }), "utf8");
+    const reloaded = new PolicyStore(path);
+    expect(reloaded.recordSessionReward({ siteId: ast.siteId, context, armId: "retired-arm", reward: 0, sessionId: "retired-session" }).accepted).toBe(true);
+    const upgraded = reloaded.recordSessionReward({ siteId: ast.siteId, context, armId: "retired-arm", reward: 1, sessionId: "retired-session" });
+    expect(upgraded.accepted).toBe(true); expect(upgraded.state?.arms.some(item => item.id === "retired-arm")).toBe(false);
+    expect(reloaded.recordSessionReward({ siteId: ast.siteId, context, armId: "never-admitted", reward: 1, sessionId: "unknown-session" }).accepted).toBe(false);
+  });
   it("enforces origin allowlists and policy request rate limits", async () => {
     const path = dataFile(); const server = createPolicyServer({ dataPath: path, allowedOrigins: ["https://allowed.example"], rateLimit: 1, rateWindowMs: 60_000 }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
     const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
@@ -155,5 +169,11 @@ describe("shared policy backend", () => {
   it("rejects invalid canonical site configuration at startup", () => {
     const sitesPath = dataFile(); writeFileSync(sitesPath, JSON.stringify({ sites: [{ ast: { ...ast, primaryCtaId: "missing" } }] }), "utf8");
     expect(() => new PolicyStore(dataFile(), { sitesFile: sitesPath })).toThrow(/Invalid canonical AST/);
+  });
+  it("loads and serves the external gitify site configuration via DYNO_SITES_FILE", () => {
+    const store = new PolicyStore(dataFile(), { sitesFile: "sites/gitify.site.json" });
+    const policy = store.getPolicy("gitify");
+    expect(policy?.siteId).toBe("gitify");
+    expect(policy?.arms.length).toBeGreaterThanOrEqual(4);
   });
 });

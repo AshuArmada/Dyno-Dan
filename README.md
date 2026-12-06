@@ -21,6 +21,8 @@ Admin tokens and provider API keys are held only in panel memory. They are never
 
 The workbench includes `cloud-saas`, `online-store`, and `motion-studio`. Custom HTML is ingested into typed AST data through a safe parser; it never uses `innerHTML`, `dangerouslySetInnerHTML`, `eval`, or raw HTML injection. Only safe text and `#`, `/`, and `https:` links are retained.
 
+Provider preset model names such as `gpt-4o-mini`, `gemini-2.5-flash`, and `claude-sonnet-4-20250514` are point-in-time defaults. Keep them current or override them with `LLMConfig.model`, the control panel Model input, `resolveProviderPresets(...)`, or `globalThis.__DYNO_LLM_PRESETS__`.
+
 The 3-tier Motion & Parallax Governor selects `full-parallax`, `reduced-motion`, or `static-lite` according to preference, device, network, performance, and surge budgets. Heavy or stateful scenes marked `data-dyno-lock` remain mounted and intact; forms, canvases, and videos are not remounted or destroyed.
 
 ## Verification Gate

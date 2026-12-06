@@ -10,7 +10,7 @@ export type ContextKey = string;
 export type ArmId = string;
 export interface ArmPosterior { armId: ArmId; alpha: number; beta: number; updatedAt: number }
 export interface BanditPolicyState { version: number; globalPriors: Readonly<Record<ArmId, ArmPosterior>>; contextPosteriors: Readonly<Record<ContextKey, Readonly<Record<ArmId, ArmPosterior>>>>; decayFactor: number }
-export interface PersistedSiteState { version: number; siteId: string; arms: MutationVariantArm[]; policy: BanditPolicyState; evolvedCount: number; updatedAt: number }
+export interface PersistedSiteState { version: number; siteId: string; arms: MutationVariantArm[]; policy: BanditPolicyState; evolvedCount: number; updatedAt: number; retiredArmIds?: string[] }
 export interface BanditDependencies { random: () => number; now: () => number }
 export interface RewardEvent { context: BanditContext; armId: ArmId; reward: number; timestamp?: number; upgradeFromBounce?: boolean }
 export interface VariantSelection { armId: ArmId; contextKey: ContextKey; usedGlobalPrior: boolean }

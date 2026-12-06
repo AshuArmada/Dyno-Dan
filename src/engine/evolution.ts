@@ -63,6 +63,16 @@ export function selectDominatedPruneIds(arms: readonly MutationVariantArm[], pol
   return (matureLeader ? weakest.bounds!.upper95 < matureLeader.bounds!.lower95 : weakest.bounds!.upper95 < 0.25) ? [weakest.arm.id] : [];
 }
 
+export interface ContextPowerAssessment { status: "significant-winner" | "exploring" | "insufficient-data"; pullsRemaining: number; totalPulls: number; bestArmId?: string; runnerUpArmId?: string; summary: string }
+export function assessContextPower(posteriors: Readonly<Record<string, ArmPosterior>>, options: { minPulls?: number; now?: number; decayFactor?: number } = {}): ContextPowerAssessment {
+  const minPulls = Math.max(1, options.minPulls ?? MIN_PULLS_BEFORE_PRUNE); const now = options.now ?? Date.now(); const decayFactor = options.decayFactor ?? 1;
+  const ranked = Object.values(posteriors).map(posterior => { const p = decayPosterior(posterior, now, decayFactor)!; return { id: posterior.armId, pulls: Math.max(0, p.alpha + p.beta - 2), rate: p.alpha / (p.alpha + p.beta), ...credibleBounds(p) }; }).sort((a, b) => b.rate - a.rate || b.pulls - a.pulls || a.id.localeCompare(b.id));
+  const totalPulls = ranked.reduce((sum, item) => sum + item.pulls, 0); const contenders = ranked.filter(item => item.pulls >= minPulls); const leader = contenders[0]; const runnerUp = contenders[1];
+  if (leader && runnerUp) { const significant = leader.lower95 > runnerUp.upper95; return { status: significant ? "significant-winner" : "exploring", pullsRemaining: 0, totalPulls, bestArmId: leader.id, runnerUpArmId: runnerUp.id, summary: significant ? `${leader.id} leads with statistically separated 95% credible intervals.` : `Top contenders ${leader.id} and ${runnerUp.id} still have overlapping 95% credible intervals.` }; }
+  const pullsRemaining = ranked.length < 2 ? Math.ceil(Math.max(0, minPulls - (ranked[0]?.pulls ?? 0))) : Math.ceil(ranked.slice(0, 2).reduce((sum, item) => sum + Math.max(0, minPulls - item.pulls), 0));
+  return { status: "insufficient-data", pullsRemaining, totalPulls, ...(ranked[0] ? { bestArmId: ranked[0].id } : {}), ...(ranked[1] ? { runnerUpArmId: ranked[1].id } : {}), summary: `Collect about ${pullsRemaining} more visits for the top arms to reach ${minPulls} pulls each.` };
+}
+
 export interface TelemetryDigest {
   laggingContexts: { contextKey: string; pulls: number; bestRate: number }[];
   topArms: { armId: string; pulls: number; winRate: number }[];

@@ -1,0 +1,182 @@
+{
+  "sites": [
+    {
+      "siteId": "gitify",
+      "ast": {
+        "siteId": "gitify",
+        "title": "Gitify — Interactive Git & GitHub Visual Learning Tool",
+        "source": "custom-html",
+        "version": 1,
+        "primaryCtaId": "gitify-cta",
+        "sections": [
+          {
+            "id": "gitify-hero",
+            "kind": "hero",
+            "heading": "Version Control Made Visual",
+            "text": "Understanding how code flows from your computer to the world",
+            "links": [],
+            "locked": false,
+            "order": 0
+          },
+          {
+            "id": "gitify-features",
+            "kind": "features",
+            "heading": "Why Learn Git Visually?",
+            "text": "Watch branches diverge, merge, and rebase in a clear visual tree.",
+            "links": [],
+            "locked": false,
+            "order": 1
+          },
+          {
+            "id": "gitify-challenge",
+            "kind": "proof",
+            "heading": "The Challenge",
+            "text": "Without version control, you'd be lost. With Git and GitHub, it's beautifully simple.",
+            "links": [],
+            "locked": false,
+            "order": 2
+          },
+          {
+            "id": "gitify-tour",
+            "kind": "locked-scene",
+            "heading": "How Code Flows in Git",
+            "text": "Understand the lifecycle of code through steps and live visual simulations.",
+            "links": [],
+            "locked": true,
+            "order": 3,
+            "metadata": {
+              "data-dyno-lock": true
+            }
+          },
+          {
+            "id": "gitify-cta",
+            "kind": "cta",
+            "heading": "Ready to See It in Action?",
+            "text": "Use the interactive demo to practice these concepts yourself. Push files through the complete workflow!",
+            "links": [
+              {
+                "href": "#start-exploring",
+                "label": "Start Exploring"
+              }
+            ],
+            "locked": false,
+            "required": true,
+            "order": 4
+          }
+        ]
+      },
+      "arms": [
+        {
+          "id": "gitify-obsidian-balanced",
+          "layoutMode": "split-hero",
+          "sectionOrder": [
+            "gitify-hero",
+            "gitify-features",
+            "gitify-challenge",
+            "gitify-tour",
+            "gitify-cta"
+          ],
+          "collapsedIds": [],
+          "ctaPlacement": "hero",
+          "themePalette": {
+            "background": "#0d1117",
+            "foreground": "#f0f6fc",
+            "accent": "#38bdf8",
+            "ctaBackground": "#1d4ed8",
+            "ctaForeground": "#ffffff"
+          },
+          "density": "comfortable",
+          "motionTier": "reduced-motion"
+        },
+        {
+          "id": "gitify-challenge-first",
+          "layoutMode": "split-hero",
+          "sectionOrder": [
+            "gitify-hero",
+            "gitify-challenge",
+            "gitify-features",
+            "gitify-tour",
+            "gitify-cta"
+          ],
+          "collapsedIds": [],
+          "ctaPlacement": "full-width-fast",
+          "themePalette": {
+            "background": "#0d1117",
+            "foreground": "#f0f6fc",
+            "accent": "#38bdf8",
+            "ctaBackground": "#1d4ed8",
+            "ctaForeground": "#ffffff"
+          },
+          "density": "comfortable",
+          "motionTier": "reduced-motion"
+        },
+        {
+          "id": "gitify-mobile-compact",
+          "layoutMode": "compact-stack",
+          "sectionOrder": [
+            "gitify-hero",
+            "gitify-features",
+            "gitify-challenge",
+            "gitify-tour",
+            "gitify-cta"
+          ],
+          "collapsedIds": [],
+          "ctaPlacement": "sticky-bottom",
+          "themePalette": {
+            "background": "#0d1117",
+            "foreground": "#f0f6fc",
+            "accent": "#7dd3fc",
+            "ctaBackground": "#0f766e",
+            "ctaForeground": "#ffffff"
+          },
+          "density": "compact",
+          "motionTier": "static-lite"
+        },
+        {
+          "id": "gitify-parallax-showcase",
+          "layoutMode": "parallax-showcase",
+          "sectionOrder": [
+            "gitify-hero",
+            "gitify-features",
+            "gitify-challenge",
+            "gitify-tour",
+            "gitify-cta"
+          ],
+          "collapsedIds": [],
+          "ctaPlacement": "hero",
+          "themePalette": {
+            "background": "#0d1117",
+            "foreground": "#f0f6fc",
+            "accent": "#a78bfa",
+            "ctaBackground": "#4338ca",
+            "ctaForeground": "#ffffff"
+          },
+          "density": "spacious",
+          "motionTier": "full-parallax"
+        },
+        {
+          "id": "gitify-static-accessible",
+          "layoutMode": "two-col-fast",
+          "sectionOrder": [
+            "gitify-hero",
+            "gitify-features",
+            "gitify-challenge",
+            "gitify-tour",
+            "gitify-cta"
+          ],
+          "collapsedIds": [],
+          "ctaPlacement": "full-width-fast",
+          "themePalette": {
+            "background": "#0a0e14",
+            "foreground": "#ffffff",
+            "accent": "#7dd3fc",
+            "ctaBackground": "#f0f6fc",
+            "ctaForeground": "#0d1117"
+          },
+          "density": "compact",
+          "motionTier": "static-lite"
+        }
+      ]
+    }
+  ]
+}

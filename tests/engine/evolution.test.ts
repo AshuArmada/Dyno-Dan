@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { admitVerifiedArms, buildTelemetryDigest, BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, computeWarmStartPrior, createInitialPolicyState, evolveVariantGeneration, verifyCandidateArm } from "../../src/engine";
+import { admitVerifiedArms, assessContextPower, buildTelemetryDigest, BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, computeWarmStartPrior, createInitialPolicyState, evolveVariantGeneration, verifyCandidateArm } from "../../src/engine";
 import type { BanditContext, MutationVariantArm } from "../../src/engine";
 
 const context: BanditContext = { region: "US", device: "desktop", timeBucket: "day", visitorType: "new", network: "fast", reducedMotionPref: false };
@@ -10,6 +10,12 @@ const arms = BUILTIN_ARM_CATALOG["cloud-saas"];
 const make = (seed: number, pool: readonly MutationVariantArm[] = arms) => evolveVariantGeneration({ ast, arms: pool, policy: createInitialPolicyState(pool.map(arm => arm.id)), environment, random: random(seed), now: () => 123 });
 
 describe("genetic arm evolution", () => {
+  it("assesses context power deterministically", () => {
+    const posteriors = (a: number, b: number) => ({ a: { armId: "a", alpha: a + 1, beta: 9 - a, updatedAt: 0 }, b: { armId: "b", alpha: b + 1, beta: 9 - b, updatedAt: 0 } });
+    expect(assessContextPower(posteriors(4, 3), { minPulls: 10, now: 0 }).status).toBe("insufficient-data");
+    expect(assessContextPower(posteriors(7, 3), { minPulls: 8, now: 0 }).status).toBe("exploring");
+    expect(assessContextPower({ a: { armId: "a", alpha: 901, beta: 101, updatedAt: 0 }, b: { armId: "b", alpha: 101, beta: 901, updatedAt: 0 } }, { minPulls: 1000, now: 0 }).status).toBe("significant-winner");
+  });
   it("warm starts candidates from matching structural traits and falls back cold", () => {
     const policy = createInitialPolicyState(arms.map(arm => arm.id), 0);
     const priors = policy.globalPriors as Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>;

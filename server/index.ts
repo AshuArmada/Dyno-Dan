@@ -10,8 +10,10 @@ interface SessionClaims { siteId: string; sessionId: string; policyVersion: numb
 const staticTypes: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png" };
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 const validContext = (value: unknown): value is RecordSessionRewardInput["context"] => isRecord(value) && ["RU", "IN", "US", "DE", "JP"].includes(String(value.region)) && ["desktop", "mobile"].includes(String(value.device)) && ["day", "night"].includes(String(value.timeBucket)) && ["new", "returning"].includes(String(value.visitorType)) && ["fast", "slow"].includes(String(value.network)) && typeof value.reducedMotionPref === "boolean";
+const safeContextKey = (key: string): boolean => /^(RU|IN|US|DE|JP)\|(desktop|mobile)\|(day|night)\|(new|returning)\|(fast|slow)\|(motion|reduced)$/.test(key);
 function readBody(request: IncomingMessage): Promise<unknown> { return new Promise((resolveBody, reject) => { const chunks: Uint8Array[] = []; let bytes = 0; const consume = async () => { try { for await (const chunk of request) { const data = typeof chunk === "string" ? Buffer.from(chunk) : chunk as Uint8Array; bytes += data.byteLength; if (bytes > 1_000_000) throw new Error("Request too large"); chunks.push(data); } resolveBody(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}")); } catch (error) { reject(error); } }; void consume(); }); }
 function secureEqual(left: string, right: string): boolean { const a = Buffer.from(left); const b = Buffer.from(right); const size = Math.max(a.byteLength, b.byteLength, 1); const aa = new Uint8Array(size); const bb = new Uint8Array(size); aa.set(a); bb.set(b); return a.byteLength === b.byteLength && timingSafeEqual(aa, bb); }
+function hasAdminAuth(request: IncomingMessage, adminSecret: string | undefined): boolean { if (!adminSecret) return false; const header = request.headers["x-dyno-admin-token"]; const authorization = request.headers.authorization; const bearer = typeof authorization === "string" && /^Bearer\s+/i.test(authorization) ? authorization.replace(/^Bearer\s+/i, "") : ""; const supplied = (Array.isArray(header) ? header[0] : header) ?? bearer; return secureEqual(supplied, adminSecret); }
 function sessionSecret(dataPath: string): string { const file = `${dataPath}.secret`; try { const value = readFileSync(file, "utf8").trim(); if (value) return value; } catch { /* generate and persist a private signing key */ } const value = randomBytes(32).toString("base64url"); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, value, { mode: 0o600 }); return value; }
 function sign(secret: string, value: string): string { return createHmac("sha256", secret).update(value).digest("base64url"); }
 function issueToken(secret: string, siteId: string, policyVersion: number, now = Date.now()): { sessionId: string; sessionToken: string } { const claims: SessionClaims = { siteId, sessionId: randomBytes(18).toString("base64url"), policyVersion, exp: now + 24 * 60 * 60 * 1000 }; const payload = Buffer.from(JSON.stringify(claims)).toString("base64url"); return { sessionId: claims.sessionId, sessionToken: `${payload}.${sign(secret, payload)}` }; }
@@ -54,17 +56,20 @@ export function createPolicyServer(options: PolicyServerOptions = {}) {
       if (request.method === "GET" && url.pathname === "/api/health") return json(200, { ok: true });
       if (request.method === "GET" && url.pathname === "/api/policy") {
         const siteId = url.searchParams.get("siteId"); if (!siteId) return json(400, { error: "siteId is required" }); const state = store.getPolicy(siteId); if (!state) return json(404, { error: "policy not found" });
-        return json(200, { ...state, ...issueToken(secret, siteId, state.policy.version, now) });
+        const token = issueToken(secret, siteId, state.policy.version, now); const admin = hasAdminAuth(request, adminSecret);
+        if (url.searchParams.get("admin") === "1" && !admin) return json(401, { error: "unauthorized" });
+        if (admin) return json(200, { ...state, ...token });
+        const contextKey = url.searchParams.get("contextKey"); const contextPosteriors = contextKey && safeContextKey(contextKey) && state.policy.contextPosteriors[contextKey] ? { [contextKey]: state.policy.contextPosteriors[contextKey] } : {};
+        return json(200, { version: state.version, siteId: state.siteId, arms: state.arms, policy: { version: state.policy.version, decayFactor: state.policy.decayFactor, globalPriors: state.policy.globalPriors, contextPosteriors }, evolvedCount: 0, updatedAt: state.updatedAt, ...token });
       }
       if (request.method === "POST" && url.pathname === "/api/reward") {
         const value = await readBody(request); if (!isRecord(value) || typeof value.siteId !== "string" || typeof value.armId !== "string" || typeof value.sessionId !== "string" || !validContext(value.context) || (value.reward !== 0 && value.reward !== 1)) return json(400, { error: "invalid reward" });
         const state = store.getPolicy(value.siteId); if (!state) return json(404, { error: "policy not found" });
         const token = request.headers["x-dyno-session-token"] ?? value.sessionToken; if (!verifyToken(secret, token, value.siteId, value.sessionId, state.policy.version, now)) return json(401, { error: "invalid session token" });
-        const result = store.recordSessionReward(value as unknown as RecordSessionRewardInput); return json(result.accepted ? 200 : 400, result);
+        const result = store.recordSessionReward(value as unknown as RecordSessionRewardInput); return json(result.accepted ? 200 : 400, { accepted: result.accepted });
       }
       if (request.method === "POST" && (url.pathname === "/api/reset" || url.pathname === "/api/arms/admit")) {
-        const header = request.headers["x-dyno-admin-token"]; const authorization = request.headers.authorization; const bearer = typeof authorization === "string" && /^Bearer\s+/i.test(authorization) ? authorization.replace(/^Bearer\s+/i, "") : ""; const supplied = (Array.isArray(header) ? header[0] : header) ?? bearer;
-        if (!adminSecret || !secureEqual(supplied, adminSecret)) return json(401, { error: "unauthorized" });
+        if (!hasAdminAuth(request, adminSecret)) return json(401, { error: "unauthorized" });
         const value = await readBody(request);
         if (url.pathname === "/api/reset") { if (!isRecord(value) || typeof value.siteId !== "string") return json(400, { error: "siteId is required" }); const state = store.resetSite(value.siteId); return state ? json(200, state) : json(404, { error: "policy not found" }); }
         if (!isRecord(value) || typeof value.siteId !== "string" || !isRecord(value.arm) || !isRecord(value.environment)) return json(400, { error: "invalid arm admission" });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, createInitialPolicyState } from "../../src/engine";
-import { LLM_PROVIDER_PRESETS, proposeMutationVariants } from "../../src/adapters";
+import { LLM_PROVIDER_PRESETS, proposeMutationVariants, resolveProviderPresets } from "../../src/adapters";
 import type { BanditContext, VerificationEnvironment } from "../../src/engine";
 
 const context: BanditContext = { region: "US", device: "desktop", timeBucket: "day", visitorType: "new", network: "fast", reducedMotionPref: false };
@@ -10,6 +10,12 @@ const arms = [...BUILTIN_ARM_CATALOG["cloud-saas"]];
 const input = { ast, policy: createInitialPolicyState(arms.map(arm => arm.id), 0), existingArms: arms, environment };
 
 describe("LLM mutation strategist", () => {
+  it("resolves explicit and validated runtime provider model overrides", () => {
+    expect(resolveProviderPresets({ openai: "custom-openai-model" }).find(item => item.id === "openai")?.defaultModel).toBe("custom-openai-model");
+    const scope = globalThis as typeof globalThis & { __DYNO_LLM_PRESETS__?: unknown }; scope.__DYNO_LLM_PRESETS__ = { gemini: "runtime-gemini-model", unknown: "ignored" };
+    try { expect(resolveProviderPresets().find(item => item.id === "gemini")?.defaultModel).toBe("runtime-gemini-model"); expect(resolveProviderPresets().find(item => item.id === "openai")?.defaultModel).toBe(LLM_PROVIDER_PRESETS.find(item => item.id === "openai")?.defaultModel); }
+    finally { delete scope.__DYNO_LLM_PRESETS__; }
+  });
   it("returns deterministic zero-key structured fallback output", async () => {
     const one = await proposeMutationVariants(input); const two = await proposeMutationVariants(input);
     expect(one).toEqual(two); expect(one.mode).toBe("fallback"); expect(one.insight).toMatch(/[A-Za-z]/); expect(one.acceptedArms[0]).toHaveProperty("sectionOrder");

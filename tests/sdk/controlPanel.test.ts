@@ -8,8 +8,12 @@ const arm = BUILTIN_ARM_CATALOG[ast.siteId][0];
 const context = { region: "US" as const, device: "desktop" as const, timeBucket: "day" as const, visitorType: "new" as const, network: "fast" as const, reducedMotionPref: false };
 const environment = { context, prefersReducedMotion: false, performanceTier: "standard" as const, surgeMode: false };
 const snapshot = { siteId: ast.siteId, syncMode: "remote-policy", activeArm: arm, motionTier: arm.motionTier, context: { ...context, timeZone: "UTC" }, ast, environment, policy: createInitialPolicyState([arm.id], 1), arms: [arm], recentEvents: [] };
-const bridge = (overrides: Partial<DynoControlRuntimeBridge> = {}) => ({ getSnapshot: () => snapshot, previewArm: vi.fn(() => true), admitArm: vi.fn(async () => true), resetPolicy: vi.fn(async () => undefined), clearStickiness: vi.fn(), subscribe: vi.fn(() => () => undefined), evolve: vi.fn(async () => [arm]), breed: vi.fn(async () => arm), ...overrides }) as unknown as DynoControlRuntimeBridge;
-afterEach(() => { document.body.replaceChildren(); sessionStorage.clear(); localStorage.clear(); history.replaceState({}, "", "/"); vi.restoreAllMocks(); });
+const bridge = (overrides: Partial<DynoControlRuntimeBridge> = {}) => {
+  const runtime = { getSnapshot: () => snapshot, adminAuthorized: false, authorizeAdmin: vi.fn(async () => ({ ok: false, error: "Admin authorization failed." })), previewArm: vi.fn(() => true), admitArm: vi.fn(async () => true), resetPolicy: vi.fn(async () => undefined), clearStickiness: vi.fn(), subscribe: vi.fn(() => () => undefined), evolve: vi.fn(async () => [arm]), breed: vi.fn(async () => arm) };
+  Object.defineProperties(runtime, Object.getOwnPropertyDescriptors(overrides));
+  return runtime as unknown as DynoControlRuntimeBridge;
+};
+afterEach(() => { document.body.replaceChildren(); document.querySelectorAll("[data-dyno-control-host]").forEach(element => element.remove()); sessionStorage.clear(); localStorage.clear(); history.replaceState({}, "", "/"); vi.restoreAllMocks(); });
 
 describe("lazy on-site control panel", () => {
   it("does not load for regular visits, auto-opens only when requested, and respects disable switches", async () => {
@@ -26,6 +30,16 @@ describe("lazy on-site control panel", () => {
     const key = shadow!.querySelector("input[placeholder='API key (memory only)']") as HTMLInputElement; key.value = "secret-value";
     const provider = shadow!.querySelector("select[aria-label='LLM provider']") as HTMLSelectElement; provider.value = "ollama"; provider.dispatchEvent(new Event("change", { bubbles: true })); expect(key.value).toBe("");
     [...shadow!.querySelectorAll("button")].find(button => button.textContent === "Refresh Snapshot")!.click(); expect(listener).not.toHaveBeenCalled(); expect(sessionStorage.length + localStorage.length).toBe(0); cleanup();
+  });
+
+  it("locks shared policy details until admin authorization succeeds", async () => {
+    let authorized = false; const listeners = new Set<() => void>();
+    const runtime = bridge({ get adminAuthorized() { return authorized; }, authorizeAdmin: vi.fn(async token => { authorized = token === "correct-admin"; listeners.forEach(listener => listener()); return { ok: authorized }; }), subscribe: vi.fn(listener => { listeners.add(listener); return () => listeners.delete(listener); }) });
+    const cleanup = mountOnSiteControlPanel(runtime); const shadow = document.querySelector("[data-dyno-control-host]")!.shadowRoot!;
+    expect(shadow.textContent).toContain("Enter admin token and unlock to view full context posteriors and policy snapshot."); expect((shadow.querySelector("textarea[aria-label='Read-only policy snapshot']") as HTMLTextAreaElement).value).toBe("Admin unlock required.");
+    (shadow.querySelector("input[aria-label='Admin token (memory only)']") as HTMLInputElement).value = "correct-admin";
+    [...shadow.querySelectorAll("button")].find(button => button.textContent === "Unlock Admin View")!.click();
+    await vi.waitFor(() => expect((shadow.querySelector("textarea[aria-label='Read-only policy snapshot']") as HTMLTextAreaElement).value).toContain("contextPosteriors")); cleanup();
   });
 
   it("provides inline mount cleanup and releases it on stop", async () => {
