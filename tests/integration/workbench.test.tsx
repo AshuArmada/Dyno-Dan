@@ -2,10 +2,29 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/ui/App";
+import IntroPage from "../../src/ui/IntroPage";
+import { BUILTIN_ARM_CATALOG } from "../../src/engine";
+import type { VisitorOrigin } from "../../src/adapters";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); localStorage.clear(); });
 
 describe("v2 live workbench", () => {
+  it("tracks detected origin changes until the visitor selects a manual region", () => {
+    const origin = (region: VisitorOrigin["region"]): VisitorOrigin => ({ region, countryCode: region, timeZone: "UTC", locale: "en-US", source: "manual", detectedAt: 1 });
+    const context = { region: "RU" as const, device: "desktop" as const, timeBucket: "day" as const, visitorType: "new" as const, network: "fast" as const, reducedMotionPref: false };
+    const props = { origin: origin("RU"), context, arm: BUILTIN_ARM_CATALOG["cloud-saas"][0], onLaunchWorkbench: () => undefined, onOpenControl: () => undefined };
+    const { rerender } = render(<IntroPage {...props} />);
+    const regionSelect = screen.getByLabelText("Region");
+    expect(regionSelect).toHaveValue("RU");
+
+    rerender(<IntroPage {...props} origin={origin("IN")} context={{ ...context, region: "IN" }} />);
+    expect(regionSelect).toHaveValue("IN");
+    expect(document.querySelector(".intro-output-title small")?.textContent).toMatch(/^IN · in-/);
+
+    fireEvent.change(regionSelect, { target: { value: "DE" } });
+    rerender(<IntroPage {...props} origin={origin("JP")} context={{ ...context, region: "JP" }} />);
+    expect(regionSelect).toHaveValue("DE");
+  });
   it("opens the intro specimen, verifies live candidates and returns to the workbench", () => {
     const { container } = render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Intro" }));

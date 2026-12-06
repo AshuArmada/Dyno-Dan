@@ -24,12 +24,13 @@ const ratioLabel = (foreground: string, background: string): string => {
 export default function IntroPage({ origin, context, arm, regionalEvent, onLaunchWorkbench, onOpenControl }: Props) {
   const ast = BUILTIN_TARGETS["cloud-saas"];
   const [verificationView, setVerificationView] = useState<"raw" | "verified">("raw");
-  const [region, setRegion] = useState<Region>(origin.region);
+  const [manualRegion, setManualRegion] = useState<Region>();
+  const playgroundRegion = manualRegion ?? origin.region;
   const [profile, setProfile] = useState<Profile>("fast");
   const scene = useMemo(() => {
     const sceneContext: BanditContext = {
       ...context,
-      region,
+      region: playgroundRegion,
       device: profile === "slow" ? "mobile" : "desktop",
       network: profile === "slow" ? "slow" : "fast",
       reducedMotionPref: profile === "reduced",
@@ -40,10 +41,10 @@ export default function IntroPage({ origin, context, arm, regionalEvent, onLaunc
       performanceTier: sceneContext.network === "slow" ? "constrained" : "standard",
       surgeMode: false,
     };
-    const event = resolveRegionalEvent(region, Date.now(), origin.timeZone);
+    const event = resolveRegionalEvent(playgroundRegion, Date.now(), origin.timeZone);
     const palette = event?.theme ?? arm.themePalette;
     return { context: sceneContext, environment, event, palette, motion: resolveEffectiveMotionTier(arm.motionTier, environment) };
-  }, [arm.motionTier, arm.themePalette, context, origin.timeZone, profile, region]);
+  }, [arm.motionTier, arm.themePalette, context, origin.timeZone, playgroundRegion, profile]);
   const sampleArm = useMemo<MutationVariantArm>(() => ({
     ...(BUILTIN_ARM_CATALOG[ast.siteId]?.[0] ?? arm),
     ...arm,
@@ -68,7 +69,7 @@ export default function IntroPage({ origin, context, arm, regionalEvent, onLaunc
   const activeArm = verificationView === "raw" ? unsafeArm : verifiedArm;
   const activeContrast = ratioLabel(activeArm.themePalette.foreground, activeArm.themePalette.background);
   const issues = activeResult.ok ? [] : activeResult.issues;
-  const activeEvent = region === origin.region && regionalEvent?.region === region ? regionalEvent : scene.event;
+  const activeEvent = manualRegion === undefined && regionalEvent?.region === origin.region ? regionalEvent : scene.event;
 
   return <div className="intro-fullpage" data-dyno-layout={arm.layoutMode} data-dyno-motion={scene.motion} data-dyno-cta-placement={arm.ctaPlacement} data-dyno-region-event={scene.event?.id ?? "none"} style={{ "--dyno-bg": scene.palette.background, "--dyno-fg": scene.palette.foreground, "--dyno-accent": scene.palette.accent, "--dyno-cta-bg": scene.palette.ctaBackground, "--dyno-cta-fg": scene.palette.ctaForeground, "--dyno-event-accent": scene.palette.accent } as CSSProperties}>
     <header className="intro-specimen-bar">
@@ -108,8 +109,8 @@ export default function IntroPage({ origin, context, arm, regionalEvent, onLaunc
     <section className="intro-band intro-playground" data-dyno-section="dyno-scene" data-dyno-kind="locked-scene" data-dyno-lock="true">
       <div className="intro-playground-heading"><div><span className="intro-index">FIG. 02 / CONTEXT PLAYGROUND</span><h2>Regional palette &amp; motion budget</h2></div><span className="intro-index">LOCKED SCENE · LIVE COMPUTATION</span></div>
       <div className="intro-playground-grid">
-        <div className="intro-controls"><label htmlFor="intro-region">Region</label><select id="intro-region" value={region} onChange={event => setRegion(event.target.value as Region)}>{regions.map(item => <option key={item} value={item}>{item}</option>)}</select><span className="intro-index profile-label">VISITOR PROFILE</span><div className="intro-profile-options" role="group" aria-label="Visitor profile">{profileOptions.map(item => <button key={item} type="button" aria-pressed={profile === item} className={profile === item ? "selected" : ""} onClick={() => setProfile(item)}>{profileLabels[item]}</button>)}</div></div>
-        <div className="intro-live-output" aria-live="polite"><div className="intro-output-title"><span>REGIONAL PRESET</span><strong>{scene.event?.name ?? "No regional preset"}</strong><small>{scene.event ? `${scene.event.region} · ${scene.event.id} · illustrative` : region}</small></div><div className="intro-swatch-row" aria-label="Regional palette swatches">{(["background", "foreground", "accent", "ctaBackground"] as const).map(key => <div key={key}><i style={{ backgroundColor: scene.palette[key] }} /><span>{key === "ctaBackground" ? "CTA BG" : key.toUpperCase()}</span><code>{scene.palette[key]}</code></div>)}</div><div className="intro-output-stats"><div><span>TEXT / BACKGROUND</span><b>{ratioLabel(scene.palette.foreground, scene.palette.background)}</b></div><div><span>CTA CONTRAST</span><b>{ratioLabel(scene.palette.ctaForeground, scene.palette.ctaBackground)}</b></div><div><span>EFFECTIVE MOTION</span><b>{scene.motion}</b></div></div></div>
+        <div className="intro-controls"><label htmlFor="intro-region">Region</label><select id="intro-region" value={playgroundRegion} onChange={event => setManualRegion(event.target.value as Region)}>{regions.map(item => <option key={item} value={item}>{item}</option>)}</select><span className="intro-index profile-label">VISITOR PROFILE</span><div className="intro-profile-options" role="group" aria-label="Visitor profile">{profileOptions.map(item => <button key={item} type="button" aria-pressed={profile === item} className={profile === item ? "selected" : ""} onClick={() => setProfile(item)}>{profileLabels[item]}</button>)}</div></div>
+        <div className="intro-live-output" aria-live="polite"><div className="intro-output-title"><span>REGIONAL PRESET</span><strong>{scene.event?.name ?? "No regional preset"}</strong><small>{scene.event ? `${scene.event.region} · ${scene.event.id} · illustrative` : playgroundRegion}</small></div><div className="intro-swatch-row" aria-label="Regional palette swatches">{(["background", "foreground", "accent", "ctaBackground"] as const).map(key => <div key={key}><i style={{ backgroundColor: scene.palette[key] }} /><span>{key === "ctaBackground" ? "CTA BG" : key.toUpperCase()}</span><code>{scene.palette[key]}</code></div>)}</div><div className="intro-output-stats"><div><span>TEXT / BACKGROUND</span><b>{ratioLabel(scene.palette.foreground, scene.palette.background)}</b></div><div><span>CTA CONTRAST</span><b>{ratioLabel(scene.palette.ctaForeground, scene.palette.ctaBackground)}</b></div><div><span>EFFECTIVE MOTION</span><b>{scene.motion}</b></div></div></div>
       </div>
     </section>
 
