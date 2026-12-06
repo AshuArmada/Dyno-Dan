@@ -64,12 +64,14 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 | **v2-23. Privacy, Retired Rewards & Power Guidance** | Public policy redaction, admin panel unlock, retired-arm reward retention, `assessContextPower`, overridable LLM presets, and committed `sites/gitify.site.json` | `gpt-6-luna` | `high` → `medium` | `workspace-write` | `01a24aba-d7de-7232-97e7-f0939af68a46` | `55b0c11` | [v2-stage-23-polish.md](evidence/stages/v2-stage-23-polish.md) |
 | **v2-23a. Independent Review** | `--base ec1b1eb` audit catching public `contextKey` posterior enumeration (`codex exec review`) | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a24ac6-c33c-7f01-90a1-8fecfe724047` | — | [v2-stage-23-polish.md](evidence/stages/v2-stage-23-polish.md) |
 | **v2-23b. Public Policy Enumeration Fix** | Server-side `selectedArmId` sampling + neutral public priors (`alpha: 1, beta: 1`, `contextPosteriors: {}`), SDK preference, and HTTP tests | `gpt-6-luna` | `medium` | `workspace-write` | `01a24ac8-b3be-7783-a3b1-ae92882346c5` | `bb4fdbf` | [v2-stage-23-polish.md](evidence/stages/v2-stage-23-polish.md) |
+| **v2-24. Stage 23 Evidence Sync** | Synchronized Evidence Pack with Stage 23 polish and review records | `gpt-6-luna` | `low` | `workspace-write` | `01a24acb-182f-77f3-8e4b-2732f9860613` | `917d3a1` | — |
+| **v2-25. Control Page Configurable Runner & Light Theme** | Sandboxed location/event/context test runner, Brain 1 config preview, WCAG-AA light theme in Control Page & Shadow DOM panel, and `codex exec review` | `gpt-6-luna` | `high` -> `low` | `workspace-write` + `review` | `01a24ad1-6c83-7c90-be90-3276d8748c17` / `01a24ad9-573b-7e60-8441-89e2df9a3ebc` | `74cf070` | [v2-stage-25-control-runner.md](evidence/stages/v2-stage-25-control-runner.md) |
 
 ### Why This Model & Reasoning-Effort Discipline Matters
 - **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
 - **`gpt-5.6-luna` (`medium`):** Used for interface-bound SDK/UI implementation (`v2-3`, `v2-4`), initial test generation (`v2-5`), and targeted review-finding fixes (`v2-6b`).
 - **`gpt-5.6-luna` (`low`):** Used strictly for bounded, deterministic tasks: test-selector alignment (`v2-5`) and documentation updates (`v2-7`).
-- **Stage 24 docs sync (`gpt-6-luna`, `low`):** Synchronized Stage 23 records in `EVIDENCE_PACK.md` and the Codex Evidence Pack documents.
+- **Stage 26 docs sync (`gpt-6-luna`, `low`):** Synchronized Stage 23 and Stage 25 records in `EVIDENCE_PACK.md` and the Codex Evidence Pack documents.
 
 ---
 
@@ -87,13 +89,14 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 - **Independent Review Impact (`v2-17`):** `codex exec review` ([report](evidence/logs/v2-stage-17-review-report.md)) caught cross-provider API key retention on preset switches in `src/ui/IntelligenceInspector.tsx`.
 - **Independent Review Impact (`v2-21`):** `codex exec review` ([report](evidence/logs/v2-stage-21-review-report.md)) caught all 3 `[P2]` findings: `controlPanel.ts` `:host` positioning, `policyStore.ts` `contextKey` pruning, and `exporter.ts` async `stopped` guard.
 - **Independent Review Impact (`v2-23`):** `codex exec review` ([report](evidence/logs/v2-stage-23-review-report.md)) caught public `contextKey` posterior enumeration, leading to server-side `selectedArmId` selection.
+- **Independent Review (`v2-25`):** `codex exec review` ([report](evidence/logs/v2-stage-25-review-report.md)) passed cleanly with 0 actionable regressions.
 
 ---
 
 ## 4. Verified Engineering Results (After Final Edits)
 
 - **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` → **exit `0`** (covering `src/` and `tests/`).
-- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **13 test files passed (13), 98 tests passed (98)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `verification.test.ts`: 6, `siteAst.test.ts`: 4, `regionalEvents.test.ts`: 2, `evolution.test.ts`: 10, `policyStoreAdmit.test.ts`: 1, `llmStrategist.test.ts`: 11, `bandit.test.ts`: 10, `controlPanel.test.ts`: 7, `policyStore.test.ts`: 15, `domMutator.test.ts`: 17, `workbench.test.tsx`: 8).
-- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **51 modules transformed, built in `1.10s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
-- **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`67.8kb`) + lazy `dist/dyno-control.global.js` (`53.8kb`), verified isolated (`SDK_BUNDLE_ISOLATED=True`).
+- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **13 test files passed (13), 99 tests passed (99)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `verification.test.ts`: 6, `siteAst.test.ts`: 4, `regionalEvents.test.ts`: 2, `evolution.test.ts`: 10, `policyStoreAdmit.test.ts`: 1, `llmStrategist.test.ts`: 11, `bandit.test.ts`: 10, `controlPanel.test.ts`: 7, `policyStore.test.ts`: 15, `domMutator.test.ts`: 17, `workbench.test.tsx`: 9).
+- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **51 modules transformed, built in `1.20s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
+- **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`67.8kb`) + lazy `dist/dyno-control.global.js` (`53.9kb`), verified isolated (`SDK_BUNDLE_ISOLATED=True`).
 - **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`53.9kb`).
