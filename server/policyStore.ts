@@ -1,4 +1,4 @@
-import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, admitVerifiedArms, createInitialPolicyState, recordReward, validateAST, verifyCandidateArm, type BanditContext, type BanditPolicyState, type MutationVariantArm, type PersistedSiteState, type TargetSiteAST, type VerificationEnvironment } from "../src/engine";
+import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, admitVerifiedArms, createInitialPolicyState, encodeContextKey, recordReward, validateAST, verifyCandidateArm, type BanditContext, type BanditPolicyState, type MutationVariantArm, type PersistedSiteState, type TargetSiteAST, type VerificationEnvironment } from "../src/engine";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -120,7 +120,7 @@ export class PolicyStore {
     const canonical = this.canonical.get(input.siteId); if (!canonical || !verifyCandidateArm(canonical.ast, input.arm, input.environment).accepted) return { accepted: false };
     const current = this.getPolicy(input.siteId); if (!current) return { accepted: false };
     if (current.arms.some(arm => arm.id === input.arm.id)) return { accepted: true, state: current };
-    const now = this.now(); const admission = admitVerifiedArms({ arms: current.arms, policy: current.policy, candidates: [structuredClone(input.arm)], now });
+    const now = this.now(); const admission = admitVerifiedArms({ arms: current.arms, policy: current.policy, candidates: [structuredClone(input.arm)], now, contextKey: encodeContextKey(input.environment.context) });
     if (!admission.admittedArmIds.includes(input.arm.id)) return { accepted: false };
     const next = { ...current, arms: admission.arms, policy: admission.policy, updatedAt: now }; this.data.sites[input.siteId] = next; this.persist(); return { accepted: true, state: structuredClone(next) };
   }

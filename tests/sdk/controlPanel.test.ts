@@ -35,6 +35,33 @@ describe("lazy on-site control panel", () => {
     await boot.mountControl(container); boot.stop(); expect(container.querySelector("[data-dyno-control-host]")).toBeNull();
   });
 
+  it("marks only an unanchored Shadow DOM host as floating", async () => {
+    const boot = bootDynoFromScript({ root: document.body, controlEnabled: true, loadControl: async () => ({ mount: mountOnSiteControlPanel }) });
+    await boot.openControl();
+    const floatingHost = document.querySelector("[data-dyno-control-host]")!;
+    expect(floatingHost.classList.contains("floating")).toBe(true);
+    boot.closeControl();
+    const container = document.createElement("div"); document.body.append(container);
+    await boot.mountControl(container);
+    const inlineHost = container.querySelector("[data-dyno-control-host]")!;
+    expect(inlineHost.classList.contains("floating")).toBe(false);
+    boot.stop();
+  });
+
+  it("does not mount a control panel if stopped while its bundle is loading", async () => {
+    let resolveLoad!: (module: { mount: typeof mountOnSiteControlPanel }) => void;
+    const mount = vi.fn(mountOnSiteControlPanel);
+    const boot = bootDynoFromScript({ root: document.body, controlEnabled: true, loadControl: () => new Promise(resolve => { resolveLoad = resolve; }) });
+    const open = boot.openControl();
+    const container = document.createElement("div"); document.body.append(container);
+    const inline = boot.mountControl(container);
+    boot.stop();
+    resolveLoad({ mount });
+    await Promise.all([open, inline]);
+    expect(mount).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-dyno-control-host]")).toBeNull();
+  });
+
   it("evolves and previews verified variants, forwards admin tokens, and runs genetic breeding", async () => {
     const host = document.createElement("main"); const section = document.createElement("section"); section.dataset.dynoSection = ast.primaryCtaId; const cta = document.createElement("button"); cta.dataset.dynoCta = "true"; section.append(cta); host.append(section); document.body.append(host);
     const calls: Array<{ url: string; init?: RequestInit }> = [];
