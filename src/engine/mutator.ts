@@ -82,10 +82,11 @@ export function syntheticContextAffinity(arm: MutationVariantArm, context: Bandi
   if (context.reducedMotionPref && arm.motionTier === "full-parallax") p -= 0.15;
   return Math.max(0.03, Math.min(0.8, p));
 }
-export function simulateVisitorCohort(ast: TargetSiteAST, arms: readonly MutationVariantArm[], policyState: BanditPolicyState, count: 50 | 200, options: CohortSimulationOptions = {}): CohortSimulationResult {
+export function simulateVisitorCohort(ast: TargetSiteAST, arms: readonly MutationVariantArm[], policyState: BanditPolicyState, count: number, options: CohortSimulationOptions = {}): CohortSimulationResult {
+  const sampleCount = Math.max(1, Math.min(500, Math.floor(count)));
   const random = options.random ?? seeded(options.seed ?? 42); const now = options.now ?? (() => 0); const selections: Record<string, number> = {}; const rewards: Record<string, number> = {}; const events: CohortSimulationResult["events"] = []; let state = policyState; let conversions = 0;
   const candidates = arms.filter(a => verifyCandidateArm(ast, a, { context: segments[0], prefersReducedMotion: false, performanceTier: "standard", surgeMode: false }).accepted);
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < sampleCount; i++) {
     const context = options.contexts?.[i % options.contexts.length] ?? segments[i % segments.length];
     const { selectVariantForContext, recordReward } = banditFns;
     const eligible = candidates.filter(a => verifyCandidateArm(ast, a, { context, prefersReducedMotion: context.reducedMotionPref, performanceTier: context.network === "slow" ? "constrained" : "standard", surgeMode: false }).accepted);

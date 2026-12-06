@@ -38,6 +38,29 @@ describe("v2 live workbench", () => {
     expect(screen.getByText(/sends your browser’s IP address to ipwho\.is/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/variant-applied|Waiting for SDK activity/)).toBeInTheDocument());
   });
+  it("runs a configurable location and event scenario in the light Control Page sandbox", async () => {
+    render(<App />);
+    const persistenceBefore = localStorage.getItem("dyno-dan-site:cloud-saas");
+    fireEvent.click(screen.getByRole("button", { name: "Control Page" }));
+    expect(document.querySelector(".workbench")?.classList.contains("light-control")).toBe(true);
+    fireEvent.change(screen.getByLabelText("Test location"), { target: { value: "IN" } });
+    fireEvent.change(screen.getByLabelText("Test event month"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText("Test device"), { target: { value: "mobile" } });
+    fireEvent.change(screen.getByLabelText("Test sample count"), { target: { value: "50" } });
+    expect(screen.getByText(/Diwali Season/, { selector: ".test-preview span" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Run Location & Event Test" }));
+    expect(screen.getByText("Sandbox test results")).toBeInTheDocument();
+    expect(screen.getByText("Overall conversion").nextElementSibling).toHaveTextContent("%");
+    expect(screen.getByRole("heading", { name: "Arm selection breakdown" })).toBeInTheDocument();
+    expect(screen.getByText(/insufficient-data|exploring|significant-winner/)).toBeInTheDocument();
+    expect(screen.getByText(/Collect about .* more visits|still have overlapping|leads with statistically separated/)).toBeInTheDocument();
+    expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBe(persistenceBefore);
+    fireEvent.click(screen.getByRole("button", { name: "Preview Brain 1 for Config" }));
+    expect(await screen.findByText(/Illustrative Diwali Season visual preset/)).toBeInTheDocument();
+    expect(screen.getByText(/Accepted:/)).toBeInTheDocument();
+    expect(screen.getByText(/Rejected:/)).toBeInTheDocument();
+    expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBe(persistenceBefore);
+  });
   it("switches provider presets and keeps API keys out of browser storage on offline fallback", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
     render(<App />);
