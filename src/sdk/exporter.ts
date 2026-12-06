@@ -88,7 +88,7 @@ export function bootDynoFromScript(options: BootDynoOptions = {}): BootDynoResul
     if (stopped || !remote) return;
     activePolicy = remote.policy; const eligible = remote.arms.filter(arm => verifyCandidateArm(ast, arm, environment).accepted); activeArms = eligible;
     const sticky = readStickySelection(siteId); const stickyArm = sticky?.policyVersion === remote.policy.version ? eligible.find(arm => arm.id === sticky.armId) : undefined;
-    const selectedId = stickyArm?.id ?? selectVariantForContext(context, eligible, remote.policy, { random: Math.random, now: Date.now }).armId;
+    const selectedId = stickyArm?.id ?? eligible.find(arm => arm.id === remote.selectedArmId)?.id ?? selectVariantForContext(context, eligible, remote.policy, { random: Math.random, now: Date.now }).armId;
     const chosen = eligible.find(arm => arm.id === selectedId);
     if (!chosen) return;
     current = { ...chosen, motionTier: resolveEffectiveMotionTier(chosen.motionTier, environment) };

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createServer, type IncomingMessage } from "node:http";
+import { selectVariantForContext, type BanditContext } from "../src/engine";
 import { PolicyStore, type RecordSessionRewardInput } from "./policyStore";
 
 export interface PolicyServerOptions { dataPath?: string; sitesFile?: string; port?: number; adminSecret?: string; tokenSecret?: string; allowedOrigins?: string[]; trustProxy?: boolean; trustedHops?: number; rateLimit?: number; rateWindowMs?: number; now?: () => number }
@@ -59,8 +60,15 @@ export function createPolicyServer(options: PolicyServerOptions = {}) {
         const token = issueToken(secret, siteId, state.policy.version, now); const admin = hasAdminAuth(request, adminSecret);
         if (url.searchParams.get("admin") === "1" && !admin) return json(401, { error: "unauthorized" });
         if (admin) return json(200, { ...state, ...token });
-        const contextKey = url.searchParams.get("contextKey"); const contextPosteriors = contextKey && safeContextKey(contextKey) && state.policy.contextPosteriors[contextKey] ? { [contextKey]: state.policy.contextPosteriors[contextKey] } : {};
-        return json(200, { version: state.version, siteId: state.siteId, arms: state.arms, policy: { version: state.policy.version, decayFactor: state.policy.decayFactor, globalPriors: state.policy.globalPriors, contextPosteriors }, evolvedCount: 0, updatedAt: state.updatedAt, ...token });
+        const contextKey = url.searchParams.get("contextKey");
+        let selectedArmId: string | undefined;
+        if (contextKey && safeContextKey(contextKey)) {
+          const [region, device, timeBucket, visitorType, network, motion] = contextKey.split("|");
+          const context: BanditContext = { region: region as BanditContext["region"], device: device as BanditContext["device"], timeBucket: timeBucket as BanditContext["timeBucket"], visitorType: visitorType as BanditContext["visitorType"], network: network as BanditContext["network"], reducedMotionPref: motion === "reduced" };
+          selectedArmId = selectVariantForContext(context, state.arms, state.policy, { random: Math.random, now: () => now }).armId;
+        }
+        const globalPriors = Object.fromEntries(state.arms.map(arm => [arm.id, { armId: arm.id, alpha: 1, beta: 1, updatedAt: state.updatedAt }]));
+        return json(200, { version: state.version, siteId: state.siteId, arms: state.arms, policy: { version: state.policy.version, decayFactor: state.policy.decayFactor, globalPriors, contextPosteriors: {} }, evolvedCount: 0, updatedAt: state.updatedAt, ...token, ...(selectedArmId ? { selectedArmId } : {}) });
       }
       if (request.method === "POST" && url.pathname === "/api/reward") {
         const value = await readBody(request); if (!isRecord(value) || typeof value.siteId !== "string" || typeof value.armId !== "string" || typeof value.sessionId !== "string" || !validContext(value.context) || (value.reward !== 0 && value.reward !== 1)) return json(400, { error: "invalid reward" });

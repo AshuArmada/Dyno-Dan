@@ -43,8 +43,10 @@ describe("shared policy backend", () => {
       const upgrade = await post("/api/reward", { ...reward, reward: 1, upgradeFromBounce: true }); expect(upgrade.ok).toBe(true); expect(await upgrade.json()).toEqual({ accepted: true });
       const publicState = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}`)).json() as { policy: { contextPosteriors: Record<string, unknown> }; evolvedCount: number };
       expect(publicState.policy.contextPosteriors).toEqual({}); expect(publicState.evolvedCount).toBe(0);
-      const bucketState = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}&contextKey=${encodeURIComponent(encodeContextKey(context))}`)).json() as { policy: { contextPosteriors: Record<string, unknown> } };
-      expect(Object.keys(bucketState.policy.contextPosteriors)).toEqual([encodeContextKey(context)]);
+      const bucketResponse = await fetch(`${base}/api/policy?siteId=${ast.siteId}&contextKey=${encodeURIComponent(encodeContextKey(context))}`); expect(bucketResponse.status).toBe(200);
+      const bucketState = await bucketResponse.json() as { selectedArmId: string; policy: { globalPriors: Record<string, { alpha: number; beta: number }>; contextPosteriors: Record<string, unknown> } };
+      expect(bucketState.selectedArmId).toBeTruthy(); expect(bucketState.policy.contextPosteriors).toEqual({});
+      expect(Object.values(bucketState.policy.globalPriors).every(prior => prior.alpha === 1 && prior.beta === 1)).toBe(true);
       expect((await fetch(`${base}/api/policy?siteId=${ast.siteId}&admin=1`)).status).toBe(401);
       const state = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}&admin=1`, { headers: { "x-dyno-admin-token": "test-admin-secret" } })).json();
       expect(state.policy.contextPosteriors[encodeContextKey(context)][arm.id]).toMatchObject({ alpha: 2, beta: 1 });
