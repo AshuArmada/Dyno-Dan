@@ -134,6 +134,26 @@ describe("portable DOM SDK", () => {
     expect(heading.textContent).toBe("Original heading"); expect(paragraph.textContent).toBe("Original text");
     host.remove();
   });
+  it("scopes heading copy overrides to their section and restores the original text", () => {
+    const host = document.createElement("div");
+    const sections = ast.sections.filter(section => !section.locked && section.kind !== "locked-scene").slice(0, 2);
+    const [section1, section2] = sections;
+    expect(section1).toBeDefined(); expect(section2).toBeDefined();
+    if (!section1 || !section2) throw new Error("Expected two mutable sections in the motion studio AST");
+    const first = document.createElement("article"); first.dataset.dynoSection = section1.id;
+    const firstHeading = document.createElement("h2"); firstHeading.textContent = "Section One"; first.append(firstHeading);
+    const second = document.createElement("article"); second.dataset.dynoSection = section2.id;
+    const secondHeading = document.createElement("h2"); secondHeading.textContent = "Section Two"; second.append(secondHeading);
+    host.append(first, second); document.body.append(host);
+    const candidate = { ...arm, copyOverrides: { [`${section2.id}.heading`]: "Updated Section Two" } };
+    expect(applyVariantToDOM(host, candidate, ast, { ...env, allowCopyOverrides: true }).applied).toBe(true);
+    expect(firstHeading.textContent).toBe("Section One");
+    expect(secondHeading.textContent).toBe("Updated Section Two");
+    restoreDOMState(host);
+    expect(firstHeading.textContent).toBe("Section One");
+    expect(secondHeading.textContent).toBe("Section Two");
+    host.remove();
+  });
   it("orders preceding non-section siblings and ignores unrelated navigation and link clicks", () => {
     const host = root(); const nav = document.createElement("nav"); const link = document.createElement("a"); link.href = "#elsewhere"; link.textContent = "Unrelated"; nav.append(link); host.prepend(nav);
     expect(applyVariantToDOM(host, arm, ast, env).applied).toBe(true);
