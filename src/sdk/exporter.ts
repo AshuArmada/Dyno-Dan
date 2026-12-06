@@ -114,6 +114,7 @@ export function bootDynoFromScript(options: BootDynoOptions = {}): BootDynoResul
     const catalog = BUILTIN_ARM_CATALOG[siteId] ?? Object.values(BUILTIN_ARM_CATALOG)[0].map((arm, index) => ({ ...arm, id: `local-${index + 1}`, sectionOrder: ast.sections.map(section => section.id), collapsedIds: [], copyOverrides: {} }));
     activeArms = catalog.filter(arm => verifyCandidateArm(ast, arm, environment).accepted); activePolicy = createInitialPolicyState(activeArms.map(arm => arm.id), Date.now());
     const endpointUrl = new URL(policyUrl, location.href); endpointUrl.searchParams.set("siteId", siteId); endpointUrl.searchParams.set("contextKey", encodeContextKey(context));
+    endpointUrl.searchParams.set("holdoutRate", String(options.holdoutRate ?? 0.1));
     const policyEndpoint = `${endpointUrl.pathname}${endpointUrl.search}`; adminPolicyEndpoint = policyEndpoint;
     rewardEndpoint = policyEndpoint.replace(/\/api\/policy(?:\?.*)?$/, "/api/reward");
     const configuredReward = options.rewardUrl ?? script?.dataset.dynoReward;
@@ -131,7 +132,12 @@ export function bootDynoFromScript(options: BootDynoOptions = {}): BootDynoResul
     const eligible = activeArms;
     const sticky = readStickySelection(siteId);
     const stickyArm = sticky && (syncMode === "local-fallback" || sticky.policyVersion === activePolicy?.version) ? eligible.find(arm => arm.id === sticky.armId) ?? (sticky.arm && verifyCandidateArm(ast, sticky.arm, environment).accepted ? sticky.arm : undefined) : undefined;
-    const selectedId = stickyArm?.id ?? (remote ? eligible.find(arm => arm.id === remote.selectedArmId)?.id : undefined) ?? selectVariantForContext(context, eligible, activePolicy!, { random: Math.random, now: Date.now, holdoutRate: options.holdoutRate ?? 0.1 }).armId;
+    let clientHoldoutId: string | undefined;
+    if (!stickyArm && remote?.selectedArmId && !remote.assignmentMode && eligible.length > 1) {
+      const rate = Math.min(0.5, Math.max(0, options.holdoutRate ?? 0.1));
+      if (rate > 0 && Math.random() < rate) clientHoldoutId = eligible[0].id;
+    }
+    const selectedId = stickyArm?.id ?? (remote?.assignmentMode ? eligible.find(arm => arm.id === remote.selectedArmId)?.id : undefined) ?? clientHoldoutId ?? (remote ? eligible.find(arm => arm.id === remote.selectedArmId)?.id : undefined) ?? selectVariantForContext(context, eligible, activePolicy!, { random: Math.random, now: Date.now, holdoutRate: options.holdoutRate ?? 0.1 }).armId;
     const chosen = eligible.find(arm => arm.id === selectedId) ?? (stickyArm?.id === selectedId ? stickyArm : undefined);
     if (!chosen) return;
     const sameArm = current?.id === chosen.id;

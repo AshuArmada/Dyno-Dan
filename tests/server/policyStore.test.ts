@@ -44,8 +44,11 @@ describe("shared policy backend", () => {
       const publicState = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}`)).json() as { policy: { contextPosteriors: Record<string, unknown> }; evolvedCount: number };
       expect(publicState.policy.contextPosteriors).toEqual({}); expect(publicState.evolvedCount).toBe(0);
       const bucketResponse = await fetch(`${base}/api/policy?siteId=${ast.siteId}&contextKey=${encodeURIComponent(encodeContextKey(context))}`); expect(bucketResponse.status).toBe(200);
-      const bucketState = await bucketResponse.json() as { selectedArmId: string; policy: { globalPriors: Record<string, { alpha: number; beta: number }>; contextPosteriors: Record<string, unknown> } };
-      expect(bucketState.selectedArmId).toBeTruthy(); expect(bucketState.policy.contextPosteriors).toEqual({});
+      const bucketState = await bucketResponse.json() as { selectedArmId: string; assignmentMode: "holdout-control" | "bandit"; policy: { globalPriors: Record<string, { alpha: number; beta: number }>; contextPosteriors: Record<string, unknown> } };
+      expect(bucketState.selectedArmId).toBeTruthy(); expect(["holdout-control", "bandit"]).toContain(bucketState.assignmentMode); expect(bucketState.policy.contextPosteriors).toEqual({});
+      const configuredHoldout = await fetch(`${base}/api/policy?siteId=${ast.siteId}&contextKey=${encodeURIComponent(encodeContextKey(context))}&holdoutRate=0.5`);
+      const configuredState = await configuredHoldout.json() as { selectedArmId: string; assignmentMode: string };
+      expect(configuredHoldout.ok).toBe(true); expect(configuredState.selectedArmId).toBeTruthy(); expect(["holdout-control", "bandit"]).toContain(configuredState.assignmentMode);
       expect(Object.values(bucketState.policy.globalPriors).every(prior => prior.alpha === 1 && prior.beta === 1)).toBe(true);
       expect((await fetch(`${base}/api/policy?siteId=${ast.siteId}&admin=1`)).status).toBe(401);
       const state = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}&admin=1`, { headers: { "x-dyno-admin-token": "test-admin-secret" } })).json();

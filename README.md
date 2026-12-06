@@ -31,7 +31,7 @@ Every candidate—local or LLM-generated—must pass AST validity, required prim
 
 ## Guardrails package and measurement
 
-`npm run build:guardrails` produces the zero-DOM, zero-React verification bundle at `dist/dyno-guardrails.mjs` and `dist/dyno-guardrails.global.js`. Package consumers can import `@dyno-dan/guardrails` for the pure TypeScript AST, contrast, safe-link, and candidate verification API.
+`npm run build:guardrails` produces zero-DOM, zero-React bundles in `dist/` and `packages/guardrails/dist/`. Import `dyno-dan/guardrails` from this repository, or package `packages/guardrails/` as `@dyno-dan/guardrails` for the pure AST, contrast, safe-link, and candidate verification API.
 
 The SDK can synchronously pre-apply a verified sticky arm saved in the visitor session before the policy request returns, avoiding a visual switch when the returned arm matches. Add `buildAntiFlickerSnippet()` to the document head when a brief initial hide is preferred. After boot, `boot.trackGoal(goalName, value?)` records one conversion for the active arm; `onGoal` can observe the event in host code.
 

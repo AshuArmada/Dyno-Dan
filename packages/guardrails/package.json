@@ -1,0 +1,15 @@
+{
+  "name": "@dyno-dan/guardrails",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/dyno-guardrails.mjs",
+  "module": "./dist/dyno-guardrails.mjs",
+  "exports": {
+    ".": {
+      "import": "./dist/dyno-guardrails.mjs",
+      "default": "./dist/dyno-guardrails.mjs"
+    }
+  },
+  "files": ["dist", "README.md"]
+}

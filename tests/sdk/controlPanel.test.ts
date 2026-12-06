@@ -49,6 +49,20 @@ describe("lazy on-site control panel", () => {
     boot.stop();
   });
 
+  it("applies a client holdout for legacy remote responses without assignment mode", async () => {
+    const host = document.createElement("main"); const baseline = { ...arm, id: "remote-baseline" }; const treatment = { ...arm, id: "remote-treatment", density: arm.density === "compact" ? "spacious" as const : "compact" as const };
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.01); let boot: ReturnType<typeof bootDynoFromScript> | undefined; let requestedUrl = "";
+    try {
+      const fetchMock = (async (input: RequestInfo | URL) => { requestedUrl = String(input); return new Response(JSON.stringify({ version: 1, siteId: ast.siteId, arms: [baseline, treatment], policy: createInitialPolicyState([baseline.id, treatment.id], 1), evolvedCount: 0, updatedAt: 1, sessionId: "remote-session", selectedArmId: treatment.id }), { status: 200 }); }) as typeof fetch;
+      boot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, environment, context, fetch: fetchMock, holdoutRate: 0.1 });
+      await vi.waitFor(() => expect(boot?.applied).toBe(true));
+      expect(boot.armId).toBe(baseline.id);
+      expect(requestedUrl).toContain("holdoutRate=0.1");
+    } finally {
+      boot?.stop(); randomSpy.mockRestore();
+    }
+  });
+
   it("keeps rejected remote admissions previewed locally and reports the rejection", async () => {
     const host = document.createElement("main"); const section = document.createElement("section"); section.dataset.dynoSection = ast.primaryCtaId; const cta = document.createElement("button"); cta.dataset.dynoCta = "true"; section.append(cta); host.append(section); document.body.append(host);
     const calls: string[] = []; let runtime: DynoControlRuntimeBridge | undefined;

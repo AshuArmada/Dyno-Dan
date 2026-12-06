@@ -61,14 +61,19 @@ export function createPolicyServer(options: PolicyServerOptions = {}) {
         if (url.searchParams.get("admin") === "1" && !admin) return json(401, { error: "unauthorized" });
         if (admin) return json(200, { ...state, ...token });
         const contextKey = url.searchParams.get("contextKey");
-        let selectedArmId: string | undefined;
+        let selectedArmId: string | undefined; let assignmentMode: "holdout-control" | "bandit" | undefined;
         if (contextKey && safeContextKey(contextKey)) {
           const [region, device, timeBucket, visitorType, network, motion] = contextKey.split("|");
           const context: BanditContext = { region: region as BanditContext["region"], device: device as BanditContext["device"], timeBucket: timeBucket as BanditContext["timeBucket"], visitorType: visitorType as BanditContext["visitorType"], network: network as BanditContext["network"], reducedMotionPref: motion === "reduced" };
-          selectedArmId = selectVariantForContext(context, state.arms, state.policy, { random: Math.random, now: () => now }).armId;
+          const requestedHoldout = url.searchParams.get("holdoutRate");
+          const configuredHoldout = requestedHoldout ?? process.env.DYNO_HOLDOUT_RATE;
+          const parsedHoldout = configuredHoldout === undefined || configuredHoldout === null || configuredHoldout.trim() === "" ? 0.1 : Number(configuredHoldout);
+          const holdoutRate = Number.isFinite(parsedHoldout) ? Math.min(0.5, Math.max(0, parsedHoldout)) : 0.1;
+          const selection = selectVariantForContext(context, state.arms, state.policy, { random: Math.random, now: () => now, holdoutRate });
+          selectedArmId = selection.armId; assignmentMode = selection.assignmentMode;
         }
         const globalPriors = Object.fromEntries(state.arms.map(arm => [arm.id, { armId: arm.id, alpha: 1, beta: 1, updatedAt: state.updatedAt }]));
-        return json(200, { version: state.version, siteId: state.siteId, arms: state.arms, policy: { version: state.policy.version, decayFactor: state.policy.decayFactor, globalPriors, contextPosteriors: {} }, evolvedCount: 0, updatedAt: state.updatedAt, ...token, ...(selectedArmId ? { selectedArmId } : {}) });
+        return json(200, { version: state.version, siteId: state.siteId, arms: state.arms, policy: { version: state.policy.version, decayFactor: state.policy.decayFactor, globalPriors, contextPosteriors: {} }, evolvedCount: 0, updatedAt: state.updatedAt, ...token, ...(selectedArmId ? { selectedArmId, assignmentMode } : {}) });
       }
       if (request.method === "POST" && url.pathname === "/api/reward") {
         const value = await readBody(request); if (!isRecord(value) || typeof value.siteId !== "string" || typeof value.armId !== "string" || typeof value.sessionId !== "string" || !validContext(value.context) || (value.reward !== 0 && value.reward !== 1)) return json(400, { error: "invalid reward" });

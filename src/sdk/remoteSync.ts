@@ -1,7 +1,7 @@
 import type { BanditContext, MutationVariantArm, PersistedSiteState } from "../engine";
 
 export interface RemoteSyncOptions { baseUrl?: string; timeoutMs?: number; fetch?: typeof fetch; keepalive?: boolean; adminToken?: string; endpoint?: string }
-export interface RemotePolicy extends PersistedSiteState { sessionId?: string; sessionToken?: string; selectedArmId?: string }
+export interface RemotePolicy extends PersistedSiteState { sessionId?: string; sessionToken?: string; selectedArmId?: string; assignmentMode?: "holdout-control" | "bandit" }
 export interface RemoteRewardResult { accepted: boolean; state?: PersistedSiteState }
 const request = async <T>(path: string, init: RequestInit = {}, options: RemoteSyncOptions = {}): Promise<T | undefined> => {
   const controller = new AbortController(); const timer = globalThis.setTimeout(() => controller.abort(), options.timeoutMs ?? 1500);
