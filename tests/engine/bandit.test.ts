@@ -9,6 +9,13 @@ const random = (values: number[]) => { let i = 0; return () => values[i++ % valu
 describe("contextual Thompson bandit", () => {
   it("uses slow hourly decay by default", () => expect(createInitialPolicyState(["a"]).decayFactor).toBe(0.999));
   it("encodes every context dimension canonically", () => expect(encodeContextKey(context)).toBe("US|desktop|day|new|fast|motion"));
+  it("assigns a deterministic baseline holdout or Thompson bandit visitor", () => {
+    const arms = BUILTIN_ARM_CATALOG["cloud-saas"].slice(0, 2); const state = createInitialPolicyState(arms.map(arm => arm.id));
+    const holdout = selectVariantForContext(context, arms, state, { random: random([0.05]), now: () => 0, holdoutRate: 0.1 });
+    const bandit = selectVariantForContext(context, arms, state, { random: random([0.5, 0.2, 0.8, 0.3, 0.7]), now: () => 0, holdoutRate: 0.1 });
+    expect(holdout).toMatchObject({ armId: arms[0].id, assignmentMode: "holdout-control" });
+    expect(bandit.assignmentMode).toBe("bandit");
+  });
   it("samples deterministically with injectable randomness and falls back to global priors", () => {
     const arms = BUILTIN_ARM_CATALOG["cloud-saas"];
     const state = createInitialPolicyState(arms.map(arm => arm.id), 10);

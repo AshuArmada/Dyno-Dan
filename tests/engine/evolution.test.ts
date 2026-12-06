@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { admitVerifiedArms, assessContextPower, buildTelemetryDigest, BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, computeWarmStartPrior, createInitialPolicyState, evolveVariantGeneration, verifyCandidateArm } from "../../src/engine";
+import { admitVerifiedArms, assessContextPower, buildTelemetryDigest, BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, computeBaselineLiftReport, computeWarmStartPrior, createInitialPolicyState, evolveVariantGeneration, verifyCandidateArm } from "../../src/engine";
 import type { BanditContext, MutationVariantArm } from "../../src/engine";
 
 const context: BanditContext = { region: "US", device: "desktop", timeBucket: "day", visitorType: "new", network: "fast", reducedMotionPref: false };
@@ -15,6 +15,18 @@ describe("genetic arm evolution", () => {
     expect(assessContextPower(posteriors(4, 3), { minPulls: 10, now: 0 }).status).toBe("insufficient-data");
     expect(assessContextPower(posteriors(7, 3), { minPulls: 8, now: 0 }).status).toBe("exploring");
     expect(assessContextPower({ a: { armId: "a", alpha: 901, beta: 101, updatedAt: 0 }, b: { armId: "b", alpha: 101, beta: 901, updatedAt: 0 } }, { minPulls: 1000, now: 0 }).status).toBe("significant-winner");
+  });
+  it("reports two-proportion baseline lift and requires minimum samples", () => {
+    const policy = createInitialPolicyState(arms.map(arm => arm.id), 0, 1);
+    const priors = policy.globalPriors as Record<string, { armId: string; alpha: number; beta: number; updatedAt: number }>;
+    priors[arms[0].id] = { armId: arms[0].id, alpha: 81, beta: 21, updatedAt: 0 };
+    priors[arms[1].id] = { armId: arms[1].id, alpha: 21, beta: 81, updatedAt: 0 };
+    const report = computeBaselineLiftReport(arms.slice(0, 2), policy, { now: 0 });
+    expect(report).toMatchObject({ baselineArmId: arms[0].id, bestArmId: arms[1].id, confident95: true });
+    expect(report.absoluteLiftPp).toBeLessThan(0);
+    priors[arms[0].id] = { armId: arms[0].id, alpha: 2, beta: 1, updatedAt: 0 };
+    priors[arms[1].id] = { armId: arms[1].id, alpha: 3, beta: 1, updatedAt: 0 };
+    expect(computeBaselineLiftReport(arms.slice(0, 2), policy, { now: 0 }).confident95).toBe(false);
   });
   it("warm starts candidates from matching structural traits and falls back cold", () => {
     const policy = createInitialPolicyState(arms.map(arm => arm.id), 0);

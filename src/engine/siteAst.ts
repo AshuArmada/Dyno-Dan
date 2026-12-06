@@ -1,5 +1,6 @@
 export type SectionKind = "hero" | "features" | "proof" | "pricing" | "gallery" | "cta" | "locked-scene";
 export interface SafeLink { href: string; label: string }
+export type SiteLink = SafeLink;
 export interface SiteSection {
   id: string; kind: SectionKind; heading?: string; text?: string; links: SafeLink[];
   locked: boolean; required?: boolean; order: number;

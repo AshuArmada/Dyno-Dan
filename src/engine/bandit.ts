@@ -11,9 +11,9 @@ export type ArmId = string;
 export interface ArmPosterior { armId: ArmId; alpha: number; beta: number; updatedAt: number }
 export interface BanditPolicyState { version: number; globalPriors: Readonly<Record<ArmId, ArmPosterior>>; contextPosteriors: Readonly<Record<ContextKey, Readonly<Record<ArmId, ArmPosterior>>>>; decayFactor: number }
 export interface PersistedSiteState { version: number; siteId: string; arms: MutationVariantArm[]; policy: BanditPolicyState; evolvedCount: number; updatedAt: number; retiredArmIds?: string[] }
-export interface BanditDependencies { random: () => number; now: () => number }
+export interface BanditDependencies { random: () => number; now: () => number; holdoutRate?: number }
 export interface RewardEvent { context: BanditContext; armId: ArmId; reward: number; timestamp?: number; upgradeFromBounce?: boolean }
-export interface VariantSelection { armId: ArmId; contextKey: ContextKey; usedGlobalPrior: boolean }
+export interface VariantSelection { armId: ArmId; contextKey: ContextKey; usedGlobalPrior: boolean; assignmentMode?: "holdout-control" | "bandit" }
 const DECAY_UNIT_MS = 60 * 60 * 1000;
 export function decayPosterior(posterior: ArmPosterior | undefined, timestamp: number, decayFactor: number): ArmPosterior | undefined {
   if (!posterior) return undefined;
@@ -45,7 +45,10 @@ export function sampleBeta(alpha: number, beta: number, dependencies: BanditDepe
   const a = sampleGamma(alpha, dependencies); const b = sampleGamma(beta, dependencies); return a + b === 0 ? 0.5 : a / (a + b);
 }
 export function selectVariantForContext(context: BanditContext, eligibleArms: readonly MutationVariantArm[], state: BanditPolicyState, dependencies: BanditDependencies): VariantSelection {
-  const contextKey = encodeContextKey(context); const local = state.contextPosteriors[contextKey] ?? {}; let best: MutationVariantArm | undefined; let bestScore = -1; let bestUsedGlobal = false;
+  const contextKey = encodeContextKey(context); const local = state.contextPosteriors[contextKey] ?? {};
+  const holdoutRate = Math.min(0.5, Math.max(0, dependencies.holdoutRate ?? 0));
+  if (eligibleArms.length > 1 && holdoutRate > 0 && dependencies.random() < holdoutRate) return { armId: eligibleArms[0].id, contextKey, usedGlobalPrior: false, assignmentMode: "holdout-control" };
+  let best: MutationVariantArm | undefined; let bestScore = -1; let bestUsedGlobal = false;
   for (const arm of eligibleArms) {
     const timestamp = dependencies.now();
     const localPosterior = decayPosterior(local[arm.id], timestamp, state.decayFactor);
@@ -62,7 +65,7 @@ export function selectVariantForContext(context: BanditContext, eligibleArms: re
   }
   // Empty armId is the documented safe-default result when no verified candidate is eligible.
   if (!best) return { armId: "", contextKey, usedGlobalPrior: false };
-  return { armId: best.id, contextKey, usedGlobalPrior: bestUsedGlobal };
+  return { armId: best.id, contextKey, usedGlobalPrior: bestUsedGlobal, assignmentMode: "bandit" };
 }
 export function recordReward(event: RewardEvent, state: BanditPolicyState, dependencies: BanditDependencies): BanditPolicyState {
   if (!Number.isFinite(event.reward) || event.reward < 0 || event.reward > 1) throw new RangeError("Reward must be between 0 and 1.");

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, createInitialPolicyState } from "../../src/engine";
 import { bootDynoFromScript, type DynoControlRuntimeBridge } from "../../src/sdk/exporter";
 import { mountOnSiteControlPanel } from "../../src/sdk/controlPanel";
+import { writeStickySelection } from "../../src/sdk/session";
 
 const ast = BUILTIN_TARGETS["motion-studio"];
 const arm = BUILTIN_ARM_CATALOG[ast.siteId][0];
@@ -22,6 +23,29 @@ describe("lazy on-site control panel", () => {
     await vi.waitFor(() => expect(boot.applied).toBe(true));
     expect(boot.applied).toBe(true);
     expect(boot.armId).toBeTruthy();
+    boot.stop();
+  });
+
+  it("pre-applies cached sticky arm synchronously and tracks goal conversions", async () => {
+    const host = document.createElement("main"); const goal = vi.fn(); const requests: Array<{ url: string; init?: RequestInit }> = [];
+    let resolvePolicy!: (response: Response) => void;
+    const token = `${btoa(JSON.stringify({ exp: Date.now() + 60_000 }))}.signature`;
+    writeStickySelection({ armId: arm.id, arm, policyVersion: 1, contextKey: "cached-context", sessionId: "cached-session", sessionToken: token }, ast.siteId);
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input); requests.push({ url, init });
+      if (init?.method === "POST") return Promise.resolve(new Response(JSON.stringify({ accepted: true }), { status: 200 }));
+      return new Promise<Response>(resolve => { resolvePolicy = resolve; });
+    }) as typeof fetch;
+    const boot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, environment, context, fetch: fetchMock, onGoal: goal });
+    expect(boot.applied).toBe(true); expect(boot.armId).toBe(arm.id); expect(host.getAttribute("data-dyno-layout")).toBe(arm.layoutMode);
+    resolvePolicy(new Response(JSON.stringify({ version: 1, siteId: ast.siteId, arms: [arm], policy: createInitialPolicyState([arm.id], 1), evolvedCount: 0, updatedAt: 1, sessionId: "remote-session", sessionToken: token, selectedArmId: arm.id }), { status: 200 }));
+    await vi.waitFor(() => expect(boot.session?.sessionId).toBe("cached-session"));
+    expect(boot.trackGoal?.("purchase", 49)).toBe(true);
+    await vi.waitFor(() => expect(requests.some(item => item.init?.method === "POST")).toBe(true));
+    const reward = requests.find(item => item.init?.method === "POST")!;
+    expect(JSON.parse(String(reward.init?.body))).toMatchObject({ siteId: ast.siteId, armId: arm.id, reward: 1, goalName: "purchase", goalValue: 49 });
+    expect(goal).toHaveBeenCalledWith({ siteId: ast.siteId, armId: arm.id, goalName: "purchase", goalValue: 49 });
+    expect(sessionStorage.getItem(`dyno-dan-selection:${encodeURIComponent(ast.siteId)}`)).toContain('"goalName":"purchase"');
     boot.stop();
   });
 

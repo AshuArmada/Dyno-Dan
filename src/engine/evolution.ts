@@ -46,6 +46,32 @@ export function computeWarmStartPrior(candidateArm: MutationVariantArm, existing
 }
 
 export interface PruneOptions { maxPoolSize?: number; now?: number; contextKey?: string }
+export interface BaselineLiftReport { baselineArmId?: string; bestArmId?: string; baselinePulls: number; bestPulls: number; baselineRate: number; bestRate: number; absoluteLiftPp: number; relativeLiftPct: number; zScore: number; pValue: number; confident95: boolean; summary: string }
+export function computeBaselineLiftReport(arms: readonly MutationVariantArm[], policy: BanditPolicyState, options: { baselineArmId?: string; now?: number; contextKey?: string } = {}): BaselineLiftReport {
+  const baselineArmId = options.baselineArmId ?? arms[0]?.id;
+  const now = options.now ?? Date.now();
+  const stats = (id: string) => {
+    const posterior = decayPosterior(options.contextKey ? policy.contextPosteriors[options.contextKey]?.[id] ?? policy.globalPriors[id] : policy.globalPriors[id], now, policy.decayFactor);
+    const pulls = Math.max(0, (posterior?.alpha ?? 1) + (posterior?.beta ?? 1) - 2);
+    const conversions = Math.max(0, (posterior?.alpha ?? 1) - 1);
+    return { pulls, conversions, rate: pulls > 0 ? conversions / pulls : 0.5 };
+  };
+  const base = baselineArmId ? stats(baselineArmId) : { pulls: 0, conversions: 0, rate: 0.5 };
+  const contenders = arms.filter(arm => arm.id !== baselineArmId).map(arm => ({ id: arm.id, ...stats(arm.id) })).sort((a, b) => b.rate - a.rate || b.pulls - a.pulls || a.id.localeCompare(b.id));
+  const best = contenders[0];
+  if (!best) return { ...(baselineArmId ? { baselineArmId } : {}), baselinePulls: base.pulls, bestPulls: 0, baselineRate: base.rate, bestRate: base.rate, absoluteLiftPp: 0, relativeLiftPct: 0, zScore: 0, pValue: 1, confident95: false, summary: "Add a treatment arm to compare it with the baseline." };
+  const absoluteLiftPp = (best.rate - base.rate) * 100;
+  const relativeLiftPct = base.rate > 0 ? ((best.rate - base.rate) / base.rate) * 100 : best.rate > 0 ? Infinity : 0;
+  const pooled = base.pulls + best.pulls > 0 ? (base.conversions + best.conversions) / (base.pulls + best.pulls) : 0;
+  const standardError = Math.sqrt(pooled * (1 - pooled) * (1 / Math.max(1, base.pulls) + 1 / Math.max(1, best.pulls)));
+  const zScore = standardError > 0 ? (best.rate - base.rate) / standardError : 0;
+  const pValue = Math.min(1, 2 * (1 - normalCdf(Math.abs(zScore))));
+  const confident95 = pValue < 0.05 && base.pulls >= 10 && best.pulls >= 10;
+  const direction = absoluteLiftPp >= 0 ? "ahead of" : "behind";
+  const summary = confident95 ? `${best.id} is significantly ${direction} ${baselineArmId} by ${Math.abs(absoluteLiftPp).toFixed(1)} percentage points (two-proportion p=${pValue.toFixed(3)}).` : `${best.id} is ${direction} ${baselineArmId} by ${Math.abs(absoluteLiftPp).toFixed(1)} percentage points; more data is needed for a confident 95% result.`;
+  return { ...(baselineArmId ? { baselineArmId } : {}), bestArmId: best.id, baselinePulls: base.pulls, bestPulls: best.pulls, baselineRate: base.rate, bestRate: best.rate, absoluteLiftPp, relativeLiftPct, zScore, pValue, confident95, summary };
+}
+function normalCdf(value: number): number { const x = Math.abs(value) / Math.sqrt(2); const t = 1 / (1 + 0.3275911 * x); const erf = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return 0.5 * (1 + Math.sign(value) * erf); }
 export function selectDominatedPruneIds(arms: readonly MutationVariantArm[], policy: BanditPolicyState, options: PruneOptions = {}): string[] {
   const maxPoolSize = options.maxPoolSize ?? 8;
   if (arms.length < maxPoolSize) return [];

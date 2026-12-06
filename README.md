@@ -29,6 +29,14 @@ The 3-tier Motion & Parallax Governor selects `full-parallax`, `reduced-motion`,
 
 Every candidate—local or LLM-generated—must pass AST validity, required primary CTA presence, mathematical WCAG 2.1 contrast, safe-link/XSS validation, `prefers-reduced-motion` compliance, and constrained-performance, slow-network, and surge budgets. The workbench includes four fault-injection demos: insufficient contrast, missing primary CTA, unsafe link XSS, and reduced-motion violation.
 
+## Guardrails package and measurement
+
+`npm run build:guardrails` produces the zero-DOM, zero-React verification bundle at `dist/dyno-guardrails.mjs` and `dist/dyno-guardrails.global.js`. Package consumers can import `@dyno-dan/guardrails` for the pure TypeScript AST, contrast, safe-link, and candidate verification API.
+
+The SDK can synchronously pre-apply a verified sticky arm saved in the visitor session before the policy request returns, avoiding a visual switch when the returned arm matches. Add `buildAntiFlickerSnippet()` to the document head when a brief initial hide is preferred. After boot, `boot.trackGoal(goalName, value?)` records one conversion for the active arm; `onGoal` can observe the event in host code.
+
+Policy insights include a fixed baseline holdout and a two-proportion lift report. A baseline holdout rate defaults to 10% in SDK runtime selection (and can be changed with `holdoutRate`); the pure bandit selector defaults to no holdout. Reports show absolute and relative lift, a two-sided p-value, and require at least 10 observations per arm before claiming 95% confidence.
+
 ## Architecture
 
 - `src/engine/` — framework-agnostic TypeScript for the AST/parser, mutation compiler, bandit, motion governor, contrast, verification, diffs, and snapshots.

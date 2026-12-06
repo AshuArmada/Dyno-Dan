@@ -1,16 +1,24 @@
 import { BUILTIN_TARGETS, type TargetSiteAST } from "./siteAst";
 import type { BanditContext, BanditPolicyState } from "./bandit";
 import { verifyCandidateArm } from "./verification";
+import { contrastRatio } from "./contrast";
 
 export type LayoutMode = "split-hero" | "compact-stack" | "two-col-fast" | "parallax-showcase";
 export type CtaPlacement = "hero" | "sticky-bottom" | "full-width-fast";
 export type MotionTier = "full-parallax" | "reduced-motion" | "static-lite";
+export type DensityTier = "compact" | "comfortable" | "spacious";
 export const LAYOUT_MODES = ["split-hero", "compact-stack", "two-col-fast", "parallax-showcase"] as const;
 export const CTA_PLACEMENTS = ["hero", "sticky-bottom", "full-width-fast"] as const;
 export const MOTION_TIERS = ["full-parallax", "reduced-motion", "static-lite"] as const;
 export const DENSITY_MODES = ["compact", "comfortable", "spacious"] as const;
 export type ThemePalette = Readonly<{ background: string; foreground: string; accent: string; ctaBackground: string; ctaForeground: string }>;
-export interface MutationVariantArm { id: string; layoutMode: LayoutMode; sectionOrder: string[]; collapsedIds: string[]; ctaPlacement: CtaPlacement; themePalette: ThemePalette; density: "compact" | "comfortable" | "spacious"; motionTier: MotionTier; copyOverrides?: Readonly<Record<string, string>> }
+export interface MutationVariantArm { id: string; layoutMode: LayoutMode; sectionOrder: string[]; collapsedIds: string[]; ctaPlacement: CtaPlacement; themePalette: ThemePalette; density: DensityTier; motionTier: MotionTier; copyOverrides?: Readonly<Record<string, string>> }
+export function resolvePaletteContrast(palette: ThemePalette): { foreground: number | null; accent: number | null; cta: number | null; passes: boolean } {
+  const foreground = contrastRatio(palette.foreground, palette.background);
+  const accent = contrastRatio(palette.accent, palette.background);
+  const cta = contrastRatio(palette.ctaForeground, palette.ctaBackground);
+  return { foreground, accent, cta, passes: (foreground ?? 0) >= 4.5 && (accent ?? 0) >= 3 && (cta ?? 0) >= 4.5 };
+}
 const SAFE_KEYS = (value: Record<string, unknown>) => Object.keys(value).every(key => !["__proto__", "constructor", "prototype"].includes(key));
 const safeRecord = (value: object): boolean => { const prototype = Object.getPrototypeOf(value); return prototype === null || prototype === Object.prototype; };
 const paletteKeys = ["background", "foreground", "accent", "ctaBackground", "ctaForeground"] as const;
