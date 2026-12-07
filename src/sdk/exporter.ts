@@ -19,7 +19,7 @@ export interface DynoControlModule { mount(bridge: DynoControlRuntimeBridge, mou
 export interface BootDynoOptions { script?: HTMLScriptElement; root?: HTMLElement; fetch?: typeof fetch; ast?: TargetSiteAST; environment?: VerificationEnvironment; context?: BanditContext; siteId?: string; policyUrl?: string; rewardUrl?: string; localTimeZone?: string; controlUrl?: string; controlEnabled?: boolean; loadControl?: () => Promise<DynoControlModule>; holdoutRate?: number; /** Clock override (epoch ms) for regional-event resolution; URL `dyno_date`/`dyno_time` set it automatically. */ simulatedNow?: number; /** Parse allow-listed `dyno_*` URL overrides (default true). */ allowSimulationParams?: boolean; onGoal?: (event: { siteId: string; armId: string; goalName: string; goalValue?: number }) => void }
 export interface BootDynoResult { applied: boolean; armId?: string; context: BanditContext & { timeZone: string }; regionalEvent?: ReturnType<typeof resolveRegionalEvent>; simulated?: boolean; stop: () => void; session?: SessionSelection; trackGoal?: (goalName: string, goalValue?: number) => boolean; openControl(mountTarget?: HTMLElement): Promise<void>; closeControl(): void; mountControl(container: HTMLElement): Promise<() => void>; /** Present when the visit is simulated via URL overrides; hosts render a banner from it. */ simulation?: SimulationState; /** Leave simulation: drops the simulated sticky slot and reloads without `dyno_*` params. */ exitSimulation(): void }
 
-export interface SimulationOverridesResult { simulated: boolean; region?: Region; device?: Device; network?: Network; timeBucket?: TimeBucket; simulatedNow?: number }
+export interface SimulationOverridesResult { simulated: boolean; region?: Region; device?: Device; network?: Network; timeBucket?: TimeBucket; reducedMotionPref?: boolean; simulatedNow?: number }
 /** Parse only recognized, valid simulation query values. Date/time are interpreted as wall time in the supplied zone. */
 export function parseSimulationOverrides(search: string, timeZone: string): SimulationOverridesResult {
   const parsed = parseSimulationParams(search);
@@ -28,6 +28,7 @@ export function parseSimulationOverrides(search: string, timeZone: string): Simu
     ...(parsed.overrides.region ? { region: parsed.overrides.region } : {}),
     ...(parsed.overrides.device ? { device: parsed.overrides.device } : {}),
     ...(parsed.overrides.network ? { network: parsed.overrides.network } : {}),
+    ...(parsed.overrides.reducedMotion !== undefined ? { reducedMotionPref: parsed.overrides.reducedMotion } : {}),
   };
   const { date, time } = parsed.overrides;
   if (date || time) {
@@ -157,11 +158,12 @@ export function bootDynoFromScript(options: BootDynoOptions = {}): BootDynoResul
   const start = async () => {
     if (!root || !isSafeHref(policyUrl) || policyUrl.trim() === "#") return;
     const ast = options.ast ?? inferAstFromDOM(root, siteId); activeAst = ast;
-    const environment: VerificationEnvironment = { ...(options.environment ?? { prefersReducedMotion: context.reducedMotionPref, performanceTier: context.network === "slow" ? "constrained" as const : "standard" as const, surgeMode: false }), context, localTimeZone: timeZone, ...(simulatedNow !== undefined ? { simulatedNow } : {}) }; activeEnvironment = environment;
+    const environment: VerificationEnvironment = { ...(options.environment ?? { prefersReducedMotion: context.reducedMotionPref, performanceTier: context.network === "slow" ? "constrained" as const : "standard" as const, surgeMode: false }), ...(simulation.overrides.reducedMotion !== undefined ? { prefersReducedMotion: context.reducedMotionPref } : {}), context, localTimeZone: timeZone, ...(simulatedNow !== undefined ? { simulatedNow } : {}) }; activeEnvironment = environment;
     const catalog = BUILTIN_ARM_CATALOG[siteId] ?? Object.values(BUILTIN_ARM_CATALOG)[0].map((arm, index) => ({ ...arm, id: `local-${index + 1}`, sectionOrder: ast.sections.map(section => section.id), collapsedIds: [], copyOverrides: {} }));
     activeArms = catalog.filter(arm => verifyCandidateArm(ast, arm, environment).accepted); activePolicy = createInitialPolicyState(activeArms.map(arm => arm.id), Date.now());
     const endpointUrl = new URL(policyUrl, location.href); endpointUrl.searchParams.set("siteId", siteId); endpointUrl.searchParams.set("contextKey", encodeContextKey(context));
     endpointUrl.searchParams.set("holdoutRate", String(options.holdoutRate ?? 0.1));
+    if (result.simulated || simulation.active) endpointUrl.searchParams.set("simulated", "1");
     const policyEndpoint = `${endpointUrl.pathname}${endpointUrl.search}`; adminPolicyEndpoint = policyEndpoint;
     rewardEndpoint = policyEndpoint.replace(/\/api\/policy(?:\?.*)?$/, "/api/reward");
     const configuredReward = options.rewardUrl ?? script?.dataset.dynoReward;

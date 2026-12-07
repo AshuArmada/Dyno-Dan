@@ -124,7 +124,7 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
   const regionLabel = REGION_METADATA[region].label;
   const downgraded = scene.motion !== arm.motionTier;
   const motionReason = !downgraded ? `that is the motion level the chosen variant asks for (${arm.motionTier})` : desk.reducedMotion ? `the visitor asked for reduced motion, so the variant's ${arm.motionTier} is toned down` : desk.network === "slow" ? `a slow network gets a lighter motion budget than the variant's ${arm.motionTier}` : `this device gets a lighter motion budget than the variant's ${arm.motionTier}`;
-  const visitUrl = buildSimulationUrl(target.trim(), { region, date: desk.date, time: desk.time, device: desk.device, network: desk.network });
+  const visitUrl = buildSimulationUrl(target.trim(), { region, date: desk.date, time: desk.time, device: desk.device, network: desk.network, reducedMotion: desk.reducedMotion });
   const checks = [
     { label: "Text contrast", value: `${textContrast.toFixed(1)}:1`, pass: textContrast >= MIN_TEXT_CONTRAST },
     { label: "Button contrast", value: `${ctaContrast.toFixed(1)}:1`, pass: ctaContrast >= MIN_TEXT_CONTRAST },

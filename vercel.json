@@ -4,6 +4,6 @@
   "buildCommand": "npm run build && npm run build:sdk && npm run build:guardrails",
   "outputDirectory": "dist",
   "headers": [
-    { "source": "/dyno-(.*)\.global\.js", "headers": [{ "key": "Cache-Control", "value": "public, max-age=300, must-revalidate" }] }
+    { "source": "/dyno-(.*)\\.global\\.js", "headers": [{ "key": "Cache-Control", "value": "public, max-age=300, must-revalidate" }] }
   ]
 }

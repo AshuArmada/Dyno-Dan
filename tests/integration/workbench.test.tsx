@@ -56,6 +56,10 @@ describe("v2 live workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: /Sakura · JP/ }));
     expect(container.querySelector("[data-dyno-festival-preview] strong")?.textContent).toBe("Sakura Season");
 
+    fireEvent.click(screen.getByRole("button", { name: /Winter Night/ }));
+    const winterGo = screen.getAllByRole("link", { name: /Open Gitify as This Visitor/ })[0];
+    expect(new URL(winterGo.getAttribute("href")!).searchParams.get("dyno_motion")).toBe("reduced");
+
     fireEvent.change(screen.getByLabelText("Gitify URL"), { target: { value: "javascript:alert(1)" } });
     expect(screen.queryAllByRole("link", { name: "Open Gitify as This Visitor →" })).toHaveLength(0);
     expect(screen.getByRole("alert")).toHaveTextContent(/full http/);

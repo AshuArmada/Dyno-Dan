@@ -3,7 +3,7 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PolicyStore } from "../../server/policyStore";
 import { createPolicyServer } from "../../server";
-import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, encodeContextKey } from "../../src/engine";
+import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, SIMULATED_REWARD_WEIGHT, encodeContextKey } from "../../src/engine";
 import type { BanditContext } from "../../src/engine";
 
 const context: BanditContext = { region: "US", device: "desktop", timeBucket: "day", visitorType: "new", network: "fast", reducedMotionPref: false };
@@ -15,6 +15,24 @@ const dataFile = () => { const path = join("server", "data", `test-policy-${Date
 afterEach(() => { for (const file of files.splice(0)) { for (const target of [file, `${file}.secret`]) { try { unlinkSync(target); } catch { /* test cleanup */ } } } });
 
 describe("shared policy backend", () => {
+  it("validates Vercel JSON and enforces simulated weighting from the signed session claim", async () => {
+    expect(() => JSON.parse(readFileSync("vercel.json", "utf8"))).not.toThrow();
+    const server = createPolicyServer({ dataPath: dataFile(), tokenSecret: "simulated-claim-secret" }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
+    const store = (server as typeof server & { policyStore: PolicyStore }).policyStore;
+    try {
+      const post = (payload: unknown) => fetch(`${base}/api/reward`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+      for (const bodySimulated of [undefined, false]) {
+        const policyResponse = await fetch(`${base}/api/policy?siteId=${ast.siteId}&simulated=1`);
+        const policy = await policyResponse.json() as { sessionId: string; sessionToken: string };
+        const payload = { siteId: ast.siteId, context, armId: arm.id, reward: 1, sessionId: policy.sessionId, sessionToken: policy.sessionToken, ...(bodySimulated !== undefined ? { simulated: bodySimulated } : {}) };
+        expect((await post(payload)).status).toBe(200);
+      }
+      const posterior = store.getPolicy(ast.siteId)!.policy.contextPosteriors[encodeContextKey(context)][arm.id];
+      expect(posterior.alpha).toBeCloseTo(1 + 2 * SIMULATED_REWARD_WEIGHT, 6);
+      expect(posterior.beta).toBe(1);
+    } finally { await (server as typeof server & { flush: () => Promise<void> }).flush(); server.close(); }
+  });
   it("shares persisted Visitor A learning with Visitor C and upgrades bounce to click once", async () => {
     const path = dataFile(); const visitorA = new PolicyStore(path); visitorA.getPolicy(ast.siteId);
     visitorA.recordSessionReward({ siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: "visitor-a" });

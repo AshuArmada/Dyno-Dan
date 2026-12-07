@@ -1,12 +1,12 @@
 import type { BanditContext, Device, Network, Region } from "../engine";
 
 /** URL query keys a host page may use to boot the SDK as a simulated visitor. Anything else is ignored. */
-export const SIMULATION_PARAM_KEYS = ["dyno_region", "dyno_date", "dyno_time", "dyno_device", "dyno_network"] as const;
+export const SIMULATION_PARAM_KEYS = ["dyno_region", "dyno_date", "dyno_time", "dyno_device", "dyno_network", "dyno_motion"] as const;
 const REGIONS: readonly Region[] = ["RU", "IN", "US", "DE", "JP"];
 const DEVICES: readonly Device[] = ["mobile", "desktop"];
 const NETWORKS: readonly Network[] = ["fast", "slow"];
 
-export interface SimulationOverrides { region?: Region; date?: string; time?: string; device?: Device; network?: Network }
+export interface SimulationOverrides { region?: Region; date?: string; time?: string; device?: Device; network?: Network; reducedMotion?: boolean }
 export interface SimulationState {
   active: boolean;
   overrides: SimulationOverrides;
@@ -39,6 +39,7 @@ export function parseSimulationParams(search: string, now: number = Date.now()):
   const time = clock.test(params.get("dyno_time") ?? "") ? params.get("dyno_time")! : undefined; if (time) overrides.time = time;
   const device = pick(params.get("dyno_device"), DEVICES); if (device) overrides.device = device;
   const network = pick(params.get("dyno_network"), NETWORKS); if (network) overrides.network = network;
+  const motion = params.get("dyno_motion"); if (motion === "reduced") overrides.reducedMotion = true; else if (motion === "motion") overrides.reducedMotion = false;
   const active = Object.keys(overrides).length > 0;
   if (!active) return { active, overrides };
   return { active, overrides, ...(overrides.date || overrides.time ? { simulatedNow: simulatedEpoch(overrides, now) } : {}) };
@@ -55,13 +56,14 @@ export function simulatedEpoch(overrides: Pick<SimulationOverrides, "date" | "ti
 /** Apply overrides to a detected context. Time-of-day comes from the simulated clock. */
 export function applySimulation(context: BanditContext, simulation: SimulationState): BanditContext {
   if (!simulation.active) return context;
-  const { region, device, network, time } = simulation.overrides;
+  const { region, device, network, time, reducedMotion } = simulation.overrides;
   const hour = time ? Number(time.slice(0, 2)) : undefined;
   return {
     ...context,
     ...(region ? { region } : {}),
     ...(device ? { device } : {}),
     ...(network ? { network } : {}),
+    ...(reducedMotion !== undefined ? { reducedMotionPref: reducedMotion } : {}),
     ...(hour !== undefined ? { timeBucket: hour >= 6 && hour < 18 ? "day" as const : "night" as const } : {}),
   };
 }
@@ -76,6 +78,7 @@ export function buildSimulationUrl(target: string, overrides: SimulationOverride
   if (overrides.time && clock.test(overrides.time)) url.searchParams.set("dyno_time", overrides.time);
   if (overrides.device) url.searchParams.set("dyno_device", overrides.device);
   if (overrides.network) url.searchParams.set("dyno_network", overrides.network);
+  if (overrides.reducedMotion !== undefined) url.searchParams.set("dyno_motion", overrides.reducedMotion ? "reduced" : "motion");
   return url.toString();
 }
 

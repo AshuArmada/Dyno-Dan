@@ -3,7 +3,7 @@ import { unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, SIMULATED_REWARD_WEIGHT, createInitialPolicyState, encodeContextKey, recordReward, type BanditContext } from "../../src/engine";
 import { applySimulation, buildSimulationUrl, parseSimulationParams, simulatedEpoch, simulationStickyId, stripSimulationParams } from "../../src/sdk/simulation";
-import { bootDynoFromScript } from "../../src/sdk/exporter";
+import { bootDynoFromScript, parseSimulationOverrides } from "../../src/sdk/exporter";
 import { applyVariantToDOM, restoreDOMState } from "../../src/sdk/domMutator";
 import { readStickySelection, writeStickySelection } from "../../src/sdk/session";
 import { PolicyStore } from "../../server/policyStore";
@@ -16,24 +16,28 @@ afterEach(() => { window.history.replaceState(null, "", "/"); sessionStorage.cle
 
 describe("visitor simulation params", () => {
   it("accepts only allow-listed, well-formed overrides", () => {
-    const parsed = parseSimulationParams("?dyno_region=in&dyno_date=2026-10-18&dyno_time=21:00&dyno_device=mobile&dyno_network=slow&dyno_admin=1");
+    const parsed = parseSimulationParams("?dyno_region=in&dyno_date=2026-10-18&dyno_time=21:00&dyno_device=mobile&dyno_network=slow&dyno_motion=reduced&dyno_admin=1");
     expect(parsed.active).toBe(true);
-    expect(parsed.overrides).toEqual({ region: "IN", date: "2026-10-18", time: "21:00", device: "mobile", network: "slow" });
+    expect(parsed.overrides).toEqual({ region: "IN", date: "2026-10-18", time: "21:00", device: "mobile", network: "slow", reducedMotion: true });
     expect(parsed.simulatedNow).toBe(Date.UTC(2026, 9, 18, 21, 0));
     expect(parseSimulationParams("?dyno_region=FR&dyno_date=2026-02-30&dyno_time=25:00&dyno_device=<script>").active).toBe(false);
     expect(parseSimulationParams("?utm_source=x").active).toBe(false);
+    expect(parseSimulationParams("?dyno_motion=unknown").active).toBe(false);
+    expect(parseSimulationOverrides("?dyno_motion=reduced", "UTC").reducedMotionPref).toBe(true);
   });
 
   it("derives the time bucket from the simulated clock and keeps the real date when only time is given", () => {
     const night = applySimulation(context, parseSimulationParams("?dyno_time=21:00"));
     expect(night.timeBucket).toBe("night");
+    expect(applySimulation(context, parseSimulationParams("?dyno_motion=reduced")).reducedMotionPref).toBe(true);
+    expect(applySimulation({ ...context, reducedMotionPref: true }, parseSimulationParams("?dyno_motion=motion")).reducedMotionPref).toBe(false);
     const real = Date.UTC(2026, 0, 5, 9, 30);
     expect(simulatedEpoch({ time: "21:00" }, real)).toBe(Date.UTC(2026, 0, 5, 21, 0));
   });
 
   it("builds and strips simulation URLs without touching other params or unsafe schemes", () => {
-    const url = buildSimulationUrl("http://localhost:4173/?tab=repos&dyno_region=US", { region: "IN", date: "2026-10-18", time: "21:00" });
-    expect(url).toBe("http://localhost:4173/?tab=repos&dyno_region=IN&dyno_date=2026-10-18&dyno_time=21%3A00");
+    const url = buildSimulationUrl("http://localhost:4173/?tab=repos&dyno_region=US&dyno_motion=motion", { region: "IN", date: "2026-10-18", time: "21:00", reducedMotion: true });
+    expect(url).toBe("http://localhost:4173/?tab=repos&dyno_region=IN&dyno_date=2026-10-18&dyno_time=21%3A00&dyno_motion=reduced");
     expect(stripSimulationParams(url!)).toBe("http://localhost:4173/?tab=repos");
     expect(buildSimulationUrl("javascript:alert(1)", { region: "IN" })).toBeUndefined();
   });
@@ -70,6 +74,16 @@ describe("simulated boot", () => {
     const host = document.createElement("main"); document.body.append(host);
     const boot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, context, allowSimulationParams: false, fetch: vi.fn(async () => new Response("", { status: 503 })) as unknown as typeof fetch });
     expect(boot.simulation).toBeUndefined(); expect(boot.context.region).toBe("US");
+    boot.stop();
+  });
+
+  it("marks the policy request simulated when motion preference is overridden", async () => {
+    window.history.replaceState(null, "", "/?dyno_motion=reduced");
+    const host = document.createElement("main"); document.body.append(host);
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => new Response("unavailable", { status: 503 }));
+    const boot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, context, environment: { context, prefersReducedMotion: false, performanceTier: "standard", surgeMode: false }, fetch: fetchMock as unknown as typeof fetch });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(new URL(String(fetchMock.mock.calls[0][0]), window.location.href).searchParams.get("simulated")).toBe("1");
     boot.stop();
   });
 });
