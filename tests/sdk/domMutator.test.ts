@@ -35,6 +35,15 @@ describe("portable DOM SDK", () => {
     expect(host.style.display).toBe(""); expect(host.style.flexDirection).toBe("");
     host.remove();
   });
+  it("renders the simulated month festival as safe SVG and removes it on restore", () => {
+    const host = root(); const slot = document.createElement("div"); slot.dataset.dynoFestivalSlot = ""; host.prepend(slot);
+    const simulated = { ...env, context: { ...env.context, region: "IN" as const }, localTimeZone: "UTC", simulatedNow: Date.UTC(2026, 9, 18) };
+    expect(applyVariantToDOM(host, arm, ast, simulated).applied).toBe(true);
+    const card = slot.querySelector<HTMLElement>("[data-dyno-festival-card]")!;
+    expect(card).toBeTruthy(); expect(card.dataset.dynoMotif).toBe("diya"); expect(card.textContent).toContain("Diwali Season");
+    expect(card.querySelector("svg path")).toHaveAttribute("d"); expect(card.querySelector("script, img, iframe")).toBeNull();
+    restoreDOMState(host); expect(slot.querySelector("[data-dyno-festival-card]")).toBeNull(); host.remove();
+  });
   it("makes a block-layout section host orderable and restores its layout", () => {
     const host = root();
     expect(host.style.display).toBe("");

@@ -1,14 +1,20 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/ui/App";
-import IntroPage from "../../src/ui/IntroPage";
+import IntroPage, { resolveDefaultGitifyUrl } from "../../src/ui/IntroPage";
 import { BUILTIN_ARM_CATALOG } from "../../src/engine";
 import type { VisitorOrigin } from "../../src/adapters";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); localStorage.clear(); });
+beforeEach(() => { window.history.replaceState(null, "", "/?view=workbench"); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); localStorage.clear(); window.history.replaceState(null, "", "/"); });
 
 describe("v2 live workbench", () => {
+  it("accepts only HTTP(S) Gitify query overrides", () => {
+    window.history.replaceState(null, "", "/?gitify=javascript%3Aalert(1)");
+    expect(resolveDefaultGitifyUrl()).not.toMatch(/^javascript:/i);
+    expect(resolveDefaultGitifyUrl()).toMatch(/^(https?:\/\/|http:\/\/localhost)/i);
+  });
   it("tracks detected origin changes until the visitor selects a manual region", () => {
     const origin = (region: VisitorOrigin["region"]): VisitorOrigin => ({ region, countryCode: region, timeZone: "UTC", locale: "en-US", source: "manual", detectedAt: 1 });
     const context = { region: "RU" as const, device: "desktop" as const, timeBucket: "day" as const, visitorType: "new" as const, network: "fast" as const, reducedMotionPref: false };
@@ -19,31 +25,48 @@ describe("v2 live workbench", () => {
 
     rerender(<IntroPage {...props} origin={origin("IN")} context={{ ...context, region: "IN" }} />);
     expect(regionSelect).toHaveValue("IN");
-    expect(document.querySelector(".intro-output-title small")?.textContent).toMatch(/^IN · in-/);
 
     fireEvent.change(regionSelect, { target: { value: "DE" } });
     rerender(<IntroPage {...props} origin={origin("JP")} context={{ ...context, region: "JP" }} />);
     expect(regionSelect).toHaveValue("DE");
   });
-  it("opens the intro specimen, verifies live candidates and returns to the workbench", () => {
+  it("lands on the intro by default and simulates a visitor end to end", () => {
+    window.history.replaceState(null, "", "/");
     const { container } = render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Intro" }));
-    expect(screen.getByRole("heading", { name: "Ship adaptive pages that cannot break accessibility." })).toBeInTheDocument();
-    expect(container.querySelector(".specimen-state")).toHaveTextContent("BLOCKED");
-    expect(screen.getByText("insufficient-contrast")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: /re-lit for every visitor/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Without Dyno-Dan" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "With Dyno-Dan" })).toBeInTheDocument();
+    for (const cue of ["User visits", "Engine reads context & season", "Safety check", "Page adapts live"]) expect(screen.getByRole("heading", { name: cue })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Diwali Night · IN/ }));
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-10-18");
+    expect(screen.getByLabelText("Time")).toHaveValue("21:00");
+    expect(container.querySelector(".stage")?.getAttribute("data-dyno-region-event")).toBe("in-10");
+    expect(screen.getByText("Diwali Season", { selector: ".cue-card li strong" })).toBeInTheDocument();
+    expect(container.querySelector("[data-dyno-festival-preview] strong")?.textContent).toBe("Diwali Season");
+    const gos = screen.getAllByRole("link", { name: "Open Gitify as This Visitor →" });
+    expect(new Set(gos.map(link => link.getAttribute("href"))).size).toBe(1);
+    const go = gos[0];
+    const href = new URL(go.getAttribute("href")!);
+    expect(Object.fromEntries(href.searchParams)).toMatchObject({ dyno_region: "IN", dyno_date: "2026-10-18", dyno_time: "21:00", dyno_device: "mobile", dyno_network: "fast" });
+    expect(go).toHaveAttribute("rel", "noopener noreferrer");
+
+    fireEvent.click(screen.getByRole("button", { name: /Holiday Morning · US/ }));
+    expect(container.querySelector(".stage")?.getAttribute("data-dyno-region-event")).toBe("us-12");
+    fireEvent.click(screen.getByRole("button", { name: /Sakura · JP/ }));
+    expect(container.querySelector("[data-dyno-festival-preview] strong")?.textContent).toBe("Sakura Season");
+
+    fireEvent.change(screen.getByLabelText("Gitify URL"), { target: { value: "javascript:alert(1)" } });
+    expect(screen.queryAllByRole("link", { name: "Open Gitify as This Visitor →" })).toHaveLength(0);
+    expect(screen.getByRole("alert")).toHaveTextContent(/full http/);
+
+    const verdicts = [...container.querySelectorAll(".strip .specimen-state")].map(node => node.textContent);
+    expect(verdicts).toEqual(["BLOCKED", "ADMITTED"]);
     expect(screen.getAllByText("missing-primary-cta").length).toBeGreaterThan(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Verified Candidate (Admitted)" }));
-    expect(container.querySelector(".specimen-state")).toHaveTextContent("ADMITTED");
     expect(screen.getByText("All live AST, contrast, CTA, link, and motion checks passed.")).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
 
-    const regionSelect = screen.getByLabelText("Region");
-    const regionalReadout = container.querySelector(".intro-output-title small");
-    const nextRegion = (regionSelect as HTMLSelectElement).value === "IN" ? "US" : "IN";
-    fireEvent.change(regionSelect, { target: { value: nextRegion } });
-    expect(regionalReadout?.textContent).toMatch(new RegExp(`${nextRegion} · ${nextRegion.toLowerCase()}-`));
-
-    fireEvent.click(screen.getByRole("button", { name: "Launch Live Workbench →" }));
+    fireEvent.click(screen.getByRole("button", { name: "Launch Live Workbench" }));
     expect(screen.getByText("COHORT SIMULATOR")).toBeInTheDocument();
   });
   it("switches targets/personas, runs cohorts and AI evolution, and exercises all guardrails", async () => {

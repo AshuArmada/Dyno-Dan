@@ -1,4 +1,4 @@
-import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, admitVerifiedArms, createInitialPolicyState, encodeContextKey, recordReward, validateAST, verifyCandidateArm, type BanditContext, type BanditPolicyState, type MutationVariantArm, type PersistedSiteState, type TargetSiteAST, type VerificationEnvironment } from "../src/engine";
+import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, admitVerifiedArms, createInitialPolicyState, encodeContextKey, recordReward, SIMULATED_REWARD_WEIGHT, validateAST, verifyCandidateArm, type BanditContext, type BanditPolicyState, type MutationVariantArm, type PersistedSiteState, type TargetSiteAST, type VerificationEnvironment } from "../src/engine";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -7,7 +7,7 @@ export const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_MAX_SESSIONS_PER_SITE = 1000;
 export interface SessionReward { armId: string; policyVersion: number; rewardState: "bounced" | "converted"; timestamp: number }
 interface StoreData { sites: Record<string, PersistedSiteState>; sessionRewards: Record<string, Record<string, SessionReward>> }
-export interface RecordSessionRewardInput { siteId: string; context: BanditContext; armId: string; reward: 0 | 1; sessionId: string; upgradeFromBounce?: boolean }
+export interface RecordSessionRewardInput { siteId: string; context: BanditContext; armId: string; reward: 0 | 1; sessionId: string; upgradeFromBounce?: boolean; simulated?: boolean }
 export interface PolicyStoreOptions { sessionTtlMs?: number; maxSessionsPerSite?: number; now?: () => number; sitesFile?: string }
 const empty = (): StoreData => ({ sites: Object.create(null) as Record<string, PersistedSiteState>, sessionRewards: Object.create(null) as Record<string, Record<string, SessionReward>> });
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -112,7 +112,7 @@ export class PolicyStore {
     if (prior?.rewardState === "converted") return { accepted: true, state };
     if (input.reward === 0 && prior) return { accepted: true, state };
     if (prior && (prior.armId !== input.armId || prior.policyVersion !== state.policy.version)) return { accepted: false };
-    const policy = recordReward({ context: input.context, armId: input.armId, reward: input.reward, timestamp: now, upgradeFromBounce: input.reward === 1 && prior?.rewardState === "bounced" }, state.policy, { random: Math.random, now: () => now });
+    const policy = recordReward({ context: input.context, armId: input.armId, reward: input.reward, timestamp: now, upgradeFromBounce: input.reward === 1 && prior?.rewardState === "bounced", ...(input.simulated === true ? { weight: SIMULATED_REWARD_WEIGHT } : {}) }, state.policy, { random: Math.random, now: () => now });
     ledger[input.sessionId] = { armId: input.armId, policyVersion: state.policy.version, rewardState: input.reward === 1 ? "converted" : "bounced", timestamp: now };
     this.pruneSessionRewards(input.siteId, now);
     const next = { ...state, policy, updatedAt: now }; this.data.sites[input.siteId] = next; this.persist(); return { accepted: true, state: structuredClone(next) };

@@ -12,7 +12,9 @@ export interface ArmPosterior { armId: ArmId; alpha: number; beta: number; updat
 export interface BanditPolicyState { version: number; globalPriors: Readonly<Record<ArmId, ArmPosterior>>; contextPosteriors: Readonly<Record<ContextKey, Readonly<Record<ArmId, ArmPosterior>>>>; decayFactor: number }
 export interface PersistedSiteState { version: number; siteId: string; arms: MutationVariantArm[]; policy: BanditPolicyState; evolvedCount: number; updatedAt: number; retiredArmIds?: string[] }
 export interface BanditDependencies { random: () => number; now: () => number; holdoutRate?: number }
-export interface RewardEvent { context: BanditContext; armId: ArmId; reward: number; timestamp?: number; upgradeFromBounce?: boolean }
+export interface RewardEvent { context: BanditContext; armId: ArmId; reward: number; timestamp?: number; upgradeFromBounce?: boolean; /** Evidence weight in (0, 1]; simulated visitors count less than real ones. */ weight?: number }
+/** Evidence weight for rewards from URL-simulated visitors: they still teach the bandit, but forged context cannot dominate real traffic. */
+export const SIMULATED_REWARD_WEIGHT = 0.25;
 export interface VariantSelection { armId: ArmId; contextKey: ContextKey; usedGlobalPrior: boolean; assignmentMode?: "holdout-control" | "bandit" }
 const DECAY_UNIT_MS = 60 * 60 * 1000;
 export function decayPosterior(posterior: ArmPosterior | undefined, timestamp: number, decayFactor: number): ArmPosterior | undefined {
@@ -69,12 +71,14 @@ export function selectVariantForContext(context: BanditContext, eligibleArms: re
 }
 export function recordReward(event: RewardEvent, state: BanditPolicyState, dependencies: BanditDependencies): BanditPolicyState {
   if (!Number.isFinite(event.reward) || event.reward < 0 || event.reward > 1) throw new RangeError("Reward must be between 0 and 1.");
+  const weight = event.weight === undefined ? 1 : event.weight;
+  if (!Number.isFinite(weight) || weight <= 0 || weight > 1) throw new RangeError("Reward weight must be in (0, 1].");
   const timestamp = event.timestamp ?? dependencies.now(); const key = encodeContextKey(event.context); const context = { ...(state.contextPosteriors[key] ?? {}) };
   const update = (previous: ArmPosterior | undefined): ArmPosterior => {
     const base = decayPosterior(previous ?? { armId: event.armId, alpha: 1, beta: 1, updatedAt: timestamp }, timestamp, state.decayFactor)!;
     const factor = Math.pow(state.decayFactor, Math.max(0, timestamp - (previous?.updatedAt ?? timestamp)) / DECAY_UNIT_MS);
     const reverseTentativeMiss = Boolean(event.upgradeFromBounce && event.reward === 1);
-    return { armId: event.armId, alpha: Math.max(1e-6, base.alpha + event.reward), beta: Math.max(1e-6, (reverseTentativeMiss ? Math.max(1, base.beta - factor) : base.beta) + (1 - event.reward)), updatedAt: timestamp };
+    return { armId: event.armId, alpha: Math.max(1e-6, base.alpha + event.reward * weight), beta: Math.max(1e-6, (reverseTentativeMiss ? Math.max(1, base.beta - factor * weight) : base.beta) + (1 - event.reward) * weight), updatedAt: timestamp };
   };
   context[event.armId] = update(context[event.armId]);
   return { ...state, globalPriors: { ...state.globalPriors, [event.armId]: update(state.globalPriors[event.armId]) }, contextPosteriors: { ...state.contextPosteriors, [key]: context } };

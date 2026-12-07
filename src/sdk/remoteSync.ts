@@ -9,7 +9,7 @@ const request = async <T>(path: string, init: RequestInit = {}, options: RemoteS
   catch { return undefined; } finally { globalThis.clearTimeout(timer); }
 };
 export const fetchRemotePolicy = (siteId: string, options?: RemoteSyncOptions): Promise<RemotePolicy | undefined> => request(options?.endpoint ?? `/api/policy?siteId=${encodeURIComponent(siteId)}`, {}, options);
-export const sendRemoteReward = async (payload: { siteId: string; context: BanditContext; armId: string; reward: 0 | 1; sessionId: string; sessionToken?: string; upgradeFromBounce?: boolean; goalName?: string; goalValue?: number }, options: RemoteSyncOptions = {}): Promise<RemoteRewardResult> => {
+export const sendRemoteReward = async (payload: { siteId: string; context: BanditContext; armId: string; reward: 0 | 1; sessionId: string; sessionToken?: string; upgradeFromBounce?: boolean; goalName?: string; goalValue?: number; simulated?: boolean }, options: RemoteSyncOptions = {}): Promise<RemoteRewardResult> => {
   const result = await request<RemoteRewardResult>(options.endpoint ?? "/api/reward", { method: "POST", body: JSON.stringify(payload), headers: payload.sessionToken ? { "x-dyno-session-token": payload.sessionToken } : undefined }, options);
   if (result) return result;
   const sameOrigin = typeof location !== "undefined" && new URL(`${options.baseUrl ?? ""}/api/reward`, location.href).origin === location.origin;

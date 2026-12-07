@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_ARM_CATALOG, BUILTIN_TARGETS, createInitialPolicyState } from "../../src/engine";
-import { bootDynoFromScript, type DynoControlRuntimeBridge } from "../../src/sdk/exporter";
+import { bootDynoFromScript, parseSimulationOverrides, type DynoControlRuntimeBridge } from "../../src/sdk/exporter";
 import { mountOnSiteControlPanel } from "../../src/sdk/controlPanel";
 import { writeStickySelection } from "../../src/sdk/session";
 
@@ -17,6 +17,16 @@ const bridge = (overrides: Partial<DynoControlRuntimeBridge> = {}) => {
 afterEach(() => { document.body.replaceChildren(); document.querySelectorAll("[data-dyno-control-host]").forEach(element => element.remove()); sessionStorage.clear(); localStorage.clear(); history.replaceState({}, "", "/"); vi.restoreAllMocks(); });
 
 describe("lazy on-site control panel", () => {
+  it("applies allow-listed URL persona and festival clock overrides", async () => {
+    history.replaceState({}, "", "/?dyno_region=IN&dyno_date=2026-10-18&dyno_time=21:00&dyno_device=mobile");
+    expect(parseSimulationOverrides("?dyno_date=2026-02-30&dyno_network=fast", "UTC").simulatedNow).toBeUndefined();
+    const host = document.createElement("main"); const slot = document.createElement("div"); slot.dataset.dynoFestivalSlot = ""; host.append(slot);
+    const boot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, fetch: vi.fn(async () => new Response("unavailable", { status: 503 })) as typeof fetch });
+    expect(boot.context.region).toBe("IN"); expect(boot.context.timeBucket).toBe("night"); expect(boot.context.device).toBe("mobile");
+    expect(boot.regionalEvent?.name).toBe("Diwali Season"); expect(boot.simulated).toBe(true);
+    await vi.waitFor(() => expect(slot.querySelector('[data-dyno-festival-card="true"]')).toBeTruthy());
+    expect(slot.textContent).toContain("Diwali Season"); boot.stop();
+  });
   it("applies a verified local variant when the shared policy is unavailable", async () => {
     const host = document.createElement("main");
     const boot = bootDynoFromScript({ root: host, siteId: ast.siteId, ast, environment, context, fetch: vi.fn(async () => new Response("unavailable", { status: 503 })) as typeof fetch });

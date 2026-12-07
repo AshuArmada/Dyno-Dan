@@ -76,7 +76,7 @@ export function createPolicyServer(options: PolicyServerOptions = {}) {
         return json(200, { version: state.version, siteId: state.siteId, arms: state.arms, policy: { version: state.policy.version, decayFactor: state.policy.decayFactor, globalPriors, contextPosteriors: {} }, evolvedCount: 0, updatedAt: state.updatedAt, ...token, ...(selectedArmId ? { selectedArmId, assignmentMode } : {}) });
       }
       if (request.method === "POST" && url.pathname === "/api/reward") {
-        const value = await readBody(request); if (!isRecord(value) || typeof value.siteId !== "string" || typeof value.armId !== "string" || typeof value.sessionId !== "string" || !validContext(value.context) || (value.reward !== 0 && value.reward !== 1)) return json(400, { error: "invalid reward" });
+        const value = await readBody(request); if (!isRecord(value) || typeof value.siteId !== "string" || typeof value.armId !== "string" || typeof value.sessionId !== "string" || !validContext(value.context) || (value.reward !== 0 && value.reward !== 1) || (value.simulated !== undefined && typeof value.simulated !== "boolean")) return json(400, { error: "invalid reward" });
         const state = store.getPolicy(value.siteId); if (!state) return json(404, { error: "policy not found" });
         const token = request.headers["x-dyno-session-token"] ?? value.sessionToken; if (!verifyToken(secret, token, value.siteId, value.sessionId, state.policy.version, now)) return json(401, { error: "invalid session token" });
         const result = store.recordSessionReward(value as unknown as RecordSessionRewardInput); return json(result.accepted ? 200 : 400, { accepted: result.accepted });

@@ -25,8 +25,11 @@ jobs:
         run: npm ci
       - name: Test
         run: npm test
-      - name: Build workbench and SDK
-        run: npm run build && npm run build:sdk
+      - name: Build workbench, SDK, and guardrails
+        env:
+          # Set the repository variable GITIFY_URL (Settings > Variables) to the deployed Gitify URL.
+          VITE_GITIFY_URL: ${{ vars.GITIFY_URL }}
+        run: npm run build && npm run build:sdk && npm run build:guardrails
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
