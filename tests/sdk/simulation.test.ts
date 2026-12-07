@@ -12,7 +12,8 @@ const context: BanditContext = { region: "US", device: "desktop", timeBucket: "d
 const ast = BUILTIN_TARGETS["cloud-saas"];
 const arm = BUILTIN_ARM_CATALOG["cloud-saas"][0];
 const files: string[] = [];
-afterEach(() => { window.history.replaceState(null, "", "/"); sessionStorage.clear(); document.body.innerHTML = ""; for (const file of files.splice(0)) for (const target of [file, `${file}.secret`]) { try { unlinkSync(target); } catch { /* cleanup */ } } });
+const cleanTestFile = (file: string) => { for (const target of [file, `${file}.secret`, `${file}.sync.tmp`, `${file}.1.tmp`, `${file}.2.tmp`]) { try { unlinkSync(target); } catch { /* cleanup */ } } };
+afterEach(() => { window.history.replaceState(null, "", "/"); sessionStorage.clear(); document.body.innerHTML = ""; for (const file of files.splice(0)) cleanTestFile(file); });
 
 describe("visitor simulation params", () => {
   it("accepts only allow-listed, well-formed overrides", () => {
@@ -98,10 +99,11 @@ describe("simulated reward weight", () => {
     expect(() => recordReward({ context, armId: arm.id, reward: 1, weight: 0 }, policy, { random: () => 0.5, now: () => 0 })).toThrow(RangeError);
   });
 
-  it("applies the weight server-side only when the reward is flagged simulated", () => {
+  it("applies the weight server-side only when the reward is flagged simulated", async () => {
     const path = join("server", "data", `test-sim-${Date.now()}-${Math.random().toString(36).slice(2)}.json`); files.push(path);
     const store = new PolicyStore(path); store.getPolicy(ast.siteId);
     const state = store.recordSessionReward({ siteId: ast.siteId, context, armId: arm.id, reward: 1, sessionId: "sim-1", simulated: true }).state!;
     expect(state.policy.contextPosteriors[encodeContextKey(context)][arm.id].alpha).toBeCloseTo(1 + SIMULATED_REWARD_WEIGHT, 6);
+    await store.flush();
   });
 });

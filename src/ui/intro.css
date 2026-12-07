@@ -1,34 +1,22 @@
 /* The Lit Stage: one set, re-lit per visitor. Gel = live regional accent. */
-@font-face{font-family:"Big Shoulders Display";font-style:normal;font-weight:100 900;font-display:swap;src:url("./fonts/big-shoulders-display-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-@font-face{font-family:"Big Shoulders Display";font-style:normal;font-weight:100 900;font-display:swap;src:url("./fonts/big-shoulders-display-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4,U+2C60-2C7F,U+A720-A7FF}
-@font-face{font-family:"Archivo";font-style:normal;font-weight:100 900;font-display:swap;src:url("./fonts/archivo-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-@font-face{font-family:"Archivo";font-style:normal;font-weight:100 900;font-display:swap;src:url("./fonts/archivo-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4,U+2C60-2C7F,U+A720-A7FF}
 
-/* App chrome while the intro is showing */
-.workbench.stage-intro{--floor:#0c0b0a;--floor-2:#171512;--floor-3:#221f1b;--paper:#f3efe6;--paper-dim:#bdb6a8;--line:#3b362f;max-width:none;min-height:100vh;padding:0;background:var(--floor);color:var(--paper);font-family:Archivo,ui-sans-serif,system-ui,sans-serif;color-scheme:dark;scrollbar-color:var(--line) var(--floor)}
-.stage-intro .topbar{max-width:none;margin:0;padding:14px clamp(16px,4vw,56px);border-bottom:1px solid var(--line);gap:14px;flex-wrap:wrap}
-.stage-intro .brand-glyph,.stage-intro .brand .eyebrow{display:none}
-.stage-intro .brand-title{margin:0;color:var(--paper);font:900 26px/1 "Big Shoulders Display",Archivo,sans-serif;letter-spacing:.01em;text-transform:uppercase}
-.stage-intro .brand-title span{margin-left:10px;font:500 13px/1 Archivo,sans-serif;text-transform:none;color:var(--paper-dim)}
-.stage-intro .health-dot{display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:currentColor;vertical-align:middle}
-.stage-intro .health{color:var(--paper-dim)}.stage-intro .health small{color:var(--paper-dim)}
-.stage-intro .view-switcher button,.stage-intro .origin-pill{border:1px solid var(--line);border-radius:0;background:transparent;color:var(--paper);font-family:Archivo,sans-serif;font-size:12px}
-.stage-intro .view-switcher .selected{border-color:var(--paper);background:var(--paper);color:var(--floor)}
-.stage-intro .origin-pill{color:var(--paper-dim)}
-.stage-intro ::selection{background:var(--paper);color:var(--floor)}
-
-.stage{--gel:#4338ca;--gel-ink:#fff;--gel-ease:cubic-bezier(.16,1,.3,1);font-family:Archivo,ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums lining-nums;background:var(--floor);color:var(--paper);line-height:1.55}
+.stage{font-family:Archivo,ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums lining-nums;background:var(--floor);color:var(--paper);line-height:1.55}
 .stage *{box-sizing:border-box}
-.stage :focus-visible{outline:2px solid var(--paper);outline-offset:3px}
 .stage h1,.stage h2,.stage h3{font-family:"Big Shoulders Display",Archivo,sans-serif;text-wrap:balance;margin:0}
 .stage h2{font-size:clamp(2.2rem,4.6vw,3.6rem);font-weight:800;line-height:.95;text-transform:uppercase;letter-spacing:.005em}
 .stage code{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:.85em}
-.stage section{padding:clamp(56px,8vw,112px) clamp(16px,4vw,56px) clamp(40px,5vw,72px)}
+.stage section{padding:clamp(56px,8vw,112px) var(--gutter) clamp(40px,5vw,72px)}
 
 /* Proscenium: gel field left, lighting desk right */
 .stage .proscenium{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(360px,.85fr);gap:0;padding:0;border-bottom:1px solid var(--line);min-height:calc(100svh - 64px)}
 .gel-field{display:flex;flex-direction:column;justify-content:flex-end;gap:28px;padding:clamp(32px,5vw,72px) clamp(16px,4vw,56px);background:var(--gel);color:var(--gel-ink);transition:background-color .7s var(--gel-ease),color .7s var(--gel-ease)}
-.batten{width:min(100%,520px);height:auto;margin-bottom:auto;color:var(--gel-ink)}
+.batten{width:min(100%,520px);height:auto;margin-bottom:auto;overflow:visible;color:var(--gel-ink)}
+/* Moving-head lamps: they track the pointer (--aim, written per frame by IntroPage) and re-strike on every new visitor. */
+.lamp{transform-box:view-box;transform:rotate(calc((var(--lx) - var(--aim,var(--lx))) * 26deg));transition:transform .9s var(--gel-ease)}
+.beam{animation:beam-strike .75s calc(var(--i) * 90ms) both}
+@keyframes beam-strike{0%{opacity:0}30%{opacity:.8}45%{opacity:.25}70%{opacity:.7}100%{opacity:.55}}
+.now-lit strong{animation:lit-wipe .6s var(--gel-ease) .25s both}
+@keyframes lit-wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 .gel-field h1{font-size:clamp(3.4rem,7.6vw,6rem);font-weight:900;line-height:.86;text-transform:uppercase;letter-spacing:0}
 .gel-field .pitch{max-width:60ch;margin:0;font-size:clamp(1.05rem,1.4vw,1.25rem);line-height:1.5}
 .now-lit{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:0;padding-top:16px;border-top:3px solid currentColor;font-size:.95rem}
@@ -70,12 +58,7 @@
 .target summary{cursor:pointer;color:var(--paper-dim);font-size:.85rem;text-decoration:underline;text-underline-offset:3px}
 .target[open] summary{margin-bottom:8px}
 .desk-actions,.curtain-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
-.follow-spot{display:inline-flex;align-items:center;min-height:52px;padding:12px 22px;border:0;background:#fff;color:var(--floor);font:800 1.35rem/1 "Big Shoulders Display",sans-serif;text-transform:uppercase;letter-spacing:.02em;text-decoration:none;cursor:pointer;box-shadow:0 14px 40px -8px rgba(255,255,255,.28);transition:box-shadow .3s var(--gel-ease),transform .3s var(--gel-ease)}
-.follow-spot:hover{box-shadow:0 18px 56px -6px rgba(255,255,255,.42);transform:translateY(-1px)}
 .spot-early{display:none;align-self:flex-start;font-size:1.1rem;min-height:48px}
-.follow-spot.is-disabled{background:var(--floor-3);color:var(--paper-dim);box-shadow:none;cursor:not-allowed}
-.house-light{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:10px 16px;border:1px solid var(--paper-dim);background:transparent;color:var(--paper);font:600 .95rem Archivo,sans-serif;cursor:pointer}
-.house-light:hover{border-color:var(--paper);background:var(--floor-2)}
 
 /* Problem: an unlit stage beside a lit one. Failure is drawn as a gapped rule, success as a solid one. */
 .contrast-pair h2{margin-bottom:32px}
@@ -102,6 +85,40 @@
 .cues .arrow{display:flex;align-items:center;justify-content:center;padding-top:22px;color:var(--paper-dim)}
 .cue-arrow{width:44px;height:16px}
 
+/* Rig plot: the architecture as a lighting plot. Units end lit in the gel; the cue animates only the approach. */
+.rig{display:grid;gap:20px;margin:56px 0 0}
+.rig figcaption{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 24px;align-items:end}
+.rig h3{font-size:clamp(1.5rem,2.2vw,2rem);font-weight:800;text-transform:uppercase;line-height:1}
+.rig figcaption p{max-width:60ch;margin:0;color:var(--paper-dim)}
+.rig-replay{grid-column:2;justify-self:start}
+.rig-plate{padding-top:24px;border-top:3px solid var(--paper)}
+.rig-svg{display:block;width:100%;height:auto;overflow:visible}
+.rig-tall{display:none;max-width:420px}
+.cable path{fill:none;stroke:var(--paper-dim);stroke-width:1.5}
+.cable polygon{fill:var(--paper-dim)}
+.cable.is-cut path{stroke:var(--fault);stroke-dasharray:6 5}.cable.is-cut polygon{fill:var(--fault)}
+.edge-label{fill:var(--paper-dim);font:600 13px Archivo,sans-serif}
+.unit rect{fill:var(--gel);stroke:var(--paper);stroke-width:1.5}
+.is-playing .unit rect{animation:unit-light .45s var(--gel-ease) var(--hit) backwards}
+.unit text{fill:var(--gel-ink)}
+.is-playing .unit text{animation:unit-ink .45s var(--gel-ease) var(--hit) backwards}
+.unit-title{font:800 21px/1 "Big Shoulders Display",sans-serif;text-transform:uppercase}
+.unit-line{font:500 13px Archivo,sans-serif}
+.rig-tall .unit-title{font-size:19px}.rig-tall .unit-line{font-size:12.5px}
+.unit.is-off rect,.unit.is-stopped rect{fill:var(--floor-2);stroke:var(--fault);stroke-dasharray:6 5;animation:none}
+.unit.is-off text,.unit.is-stopped text{fill:var(--paper);animation:none}
+@keyframes unit-light{from{fill:var(--floor-2)}}
+@keyframes unit-ink{from{fill:var(--paper)}}
+.packet{fill:none;stroke:var(--paper);stroke-width:5;stroke-dasharray:2.4 200;stroke-dashoffset:-100}
+.is-playing .packet{animation:packet-run var(--run,3.2s) linear backwards}
+.packet.is-blocked{stroke:var(--fault);stroke-dashoffset:-97.6}
+.is-playing .packet.is-blocked{animation-name:packet-stop}
+.packet.is-feed{stroke-dasharray:30 200}
+.is-playing .packet.is-feed{animation:feed-run .8s linear backwards}
+@keyframes packet-run{from{stroke-dashoffset:2.4}}
+@keyframes packet-stop{from{stroke-dashoffset:2.4}}
+@keyframes feed-run{from{stroke-dashoffset:30}}
+
 /* Q3 test strip */
 .strip-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:end;margin-bottom:24px}
 .strip-head p{margin:0;color:var(--paper-dim);max-width:52ch}
@@ -125,8 +142,11 @@
 .curtain h2{max-width:18ch}
 .fine-print{margin:8px 0 0;max-width:70ch;color:var(--paper-dim);font-size:.85rem}
 
-@media (prefers-reduced-motion:reduce){.stage *,.stage *::before,.stage *::after{transition:none!important}}
-.stage[data-dyno-motion="static-lite"] *{transition:none!important}
+@media (prefers-reduced-motion:reduce){.stage *,.stage *::before,.stage *::after{transition:none!important;animation:none!important}.lamp{transform:none}}
+/* The stage honours the simulated visitor too: a static-lite budget gets the end state with no movement. */
+.stage[data-dyno-motion="static-lite"] *{transition:none!important;animation:none!important}
+.stage[data-dyno-motion="static-lite"] .lamp{transform:none}
+@media (max-width:900px){.rig-wide{display:none}.rig-tall{display:block}.rig figcaption{grid-template-columns:minmax(0,1fr)}.rig-replay{grid-column:1}}
 
 @media (max-width:1100px){.stage .proscenium{grid-template-columns:minmax(0,1fr)}.gel-field{min-height:0}.spot-early{display:inline-flex}.cues{grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr);row-gap:36px}.cues>li.arrow:nth-child(4){display:none}}
 @media (max-width:700px){.strip{grid-template-columns:minmax(0,1fr)}.frame+.frame{border-left-width:3px;border-top-width:0}.frame.is-blocked+.frame,.frame+.frame.is-blocked{border-top-width:3px}.pair,.strip-head{grid-template-columns:minmax(0,1fr)}.desk-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cues{grid-template-columns:minmax(0,1fr)}.cues>li.arrow{display:flex;padding:0;justify-content:flex-start}.cues>li.arrow:nth-child(4){display:flex}.cues .cue-arrow{transform:rotate(90deg);transform-origin:center}.presets{grid-template-columns:minmax(0,1fr)}.gel-field h1{font-size:clamp(2.8rem,13vw,4rem)}}

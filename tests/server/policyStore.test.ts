@@ -11,8 +11,14 @@ const ast = BUILTIN_TARGETS["cloud-saas"];
 const arm = BUILTIN_ARM_CATALOG["cloud-saas"][0];
 const environment = { context, prefersReducedMotion: false, performanceTier: "standard" as const, surgeMode: false };
 const files: string[] = [];
+const pendingFlushes: Array<() => Promise<void>> = [];
 const dataFile = () => { const path = join("server", "data", `test-policy-${Date.now()}-${Math.random().toString(36).slice(2)}.json`); files.push(path); return path; };
-afterEach(() => { for (const file of files.splice(0)) { for (const target of [file, `${file}.secret`]) { try { unlinkSync(target); } catch { /* test cleanup */ } } } });
+const trackServer = (server: ReturnType<typeof createPolicyServer>) => { pendingFlushes.push(() => (server as typeof server & { flush: () => Promise<void> }).flush()); return server; };
+const trackStore = (store: PolicyStore) => { pendingFlushes.push(() => store.flush()); return store; };
+afterEach(async () => {
+  for (const flush of pendingFlushes.splice(0)) { try { await flush(); } catch { /* test cleanup */ } }
+  for (const file of files.splice(0)) { for (const target of [file, `${file}.secret`, `${file}.sync.tmp`, ...Array.from({ length: 10 }, (_, index) => `${file}.${index + 1}.tmp`)]) { try { unlinkSync(target); } catch { /* test cleanup */ } } }
+});
 
 describe("shared policy backend", () => {
   it("validates Vercel JSON and enforces simulated weighting from the signed session claim", async () => {
@@ -80,7 +86,7 @@ describe("shared policy backend", () => {
   });
   it("keeps session signing stable across restarts with env and option secrets", async () => {
     const path = dataFile(); const previous = process.env.DYNO_TOKEN_SECRET; process.env.DYNO_TOKEN_SECRET = "env-token-secret";
-    const start = async (options: Parameters<typeof createPolicyServer>[0] = {}) => { const server = createPolicyServer({ dataPath: path, ...options }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); }); const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); return { server, base: `http://127.0.0.1:${address.port}` }; };
+    const start = async (options: Parameters<typeof createPolicyServer>[0] = {}) => { const server = trackServer(createPolicyServer({ dataPath: path, ...options })); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); }); const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); return { server, base: `http://127.0.0.1:${address.port}` }; };
     try {
       const first = await start(); const policy = await (await fetch(`${first.base}/api/policy?siteId=${ast.siteId}`)).json() as { sessionId: string; sessionToken: string }; first.server.close();
       const second = await start(); const reward = await fetch(`${second.base}/api/reward`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ siteId: ast.siteId, context, armId: arm.id, reward: 0, sessionId: policy.sessionId, sessionToken: policy.sessionToken }) }); expect(reward.status).toBe(200); second.server.close();
@@ -89,7 +95,7 @@ describe("shared policy backend", () => {
     } finally { if (previous === undefined) delete process.env.DYNO_TOKEN_SECRET; else process.env.DYNO_TOKEN_SECRET = previous; }
   });
   it("issues and accepts tokens using the injected clock", async () => {
-    const server = createPolicyServer({ dataPath: dataFile(), now: () => 10_000, tokenSecret: "clock-token-secret" }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const server = trackServer(createPolicyServer({ dataPath: dataFile(), now: () => 10_000, tokenSecret: "clock-token-secret" })); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
     const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
     try {
       const policy = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}`)).json() as { sessionId: string; sessionToken: string };
@@ -98,7 +104,7 @@ describe("shared policy backend", () => {
     } finally { server.close(); }
   });
   it("pins trusted-hop rate limiting to the rightmost valid proxy hop", async () => {
-    const path = dataFile(); const server = createPolicyServer({ dataPath: path, trustProxy: true, trustedHops: 1, rateLimit: 1, rateWindowMs: 60_000 }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const path = dataFile(); const server = trackServer(createPolicyServer({ dataPath: path, trustProxy: true, trustedHops: 1, rateLimit: 1, rateWindowMs: 60_000 })); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
     const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
     try {
       const first = await fetch(`${base}/api/policy?siteId=${ast.siteId}`, { headers: { "x-forwarded-for": "10.0.1.1, 198.51.100.10" } }); expect(first.status).toBe(200);
@@ -131,7 +137,7 @@ describe("shared policy backend", () => {
   it("accepts bounce and click upgrades for retired arms but rejects never-admitted arms", async () => {
     const path = dataFile(); const store = new PolicyStore(path); const state = store.getPolicy(ast.siteId)!; await store.flush();
     writeFileSync(path, JSON.stringify({ sites: { [ast.siteId]: { ...state, retiredArmIds: ["retired-arm"] } }, sessionRewards: {} }), "utf8");
-    const reloaded = new PolicyStore(path);
+    const reloaded = trackStore(new PolicyStore(path));
     expect(reloaded.recordSessionReward({ siteId: ast.siteId, context, armId: "retired-arm", reward: 0, sessionId: "retired-session" }).accepted).toBe(true);
     const upgraded = reloaded.recordSessionReward({ siteId: ast.siteId, context, armId: "retired-arm", reward: 1, sessionId: "retired-session" });
     expect(upgraded.accepted).toBe(true); expect(upgraded.state?.arms.some(item => item.id === "retired-arm")).toBe(false);
@@ -148,7 +154,7 @@ describe("shared policy backend", () => {
     } finally { await (server as typeof server & { flush: () => Promise<void> }).flush(); server.close(); }
   });
   it("allows same-origin reward POSTs with an empty allowlist and rejects cross-origin POSTs", async () => {
-    const server = createPolicyServer({ dataPath: dataFile(), allowedOrigins: [], tokenSecret: "cors-test-secret" }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const server = trackServer(createPolicyServer({ dataPath: dataFile(), allowedOrigins: [], tokenSecret: "cors-test-secret" })); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
     const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
     try {
       const policy = await (await fetch(`${base}/api/policy?siteId=${ast.siteId}`)).json() as { sessionId: string; sessionToken: string };
@@ -168,7 +174,7 @@ describe("shared policy backend", () => {
     for (const server of instances) server.close();
   });
   it("resets a configured site before its first policy fetch and still rejects unknown sites", async () => {
-    const server = createPolicyServer({ dataPath: dataFile(), adminSecret: "reset-admin" }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const server = trackServer(createPolicyServer({ dataPath: dataFile(), adminSecret: "reset-admin" })); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
     const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
     try {
       const post = (siteId: string) => fetch(`${base}/api/reset`, { method: "POST", headers: { "content-type": "application/json", "x-dyno-admin-token": "reset-admin" }, body: JSON.stringify({ siteId }) });
@@ -178,7 +184,7 @@ describe("shared policy backend", () => {
   });
   it("prunes stale rate-limit buckets on a later request without a timer", async () => {
     const path = dataFile(); let now = 10_000;
-    const server = createPolicyServer({ dataPath: path, trustProxy: true, trustedHops: 1, rateLimit: 1, rateWindowMs: 1_000, now: () => now }); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+    const server = trackServer(createPolicyServer({ dataPath: path, trustProxy: true, trustedHops: 1, rateLimit: 1, rateWindowMs: 1_000, now: () => now })); await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
     const address = server.address(); if (!address || typeof address === "string") throw new Error("server did not bind"); const base = `http://127.0.0.1:${address.port}`;
     try {
       const request = (ip: string) => fetch(`${base}/api/policy?siteId=${ast.siteId}`, { headers: { "x-forwarded-for": ip } });
@@ -194,7 +200,7 @@ describe("shared policy backend", () => {
     expect(() => new PolicyStore(dataFile(), { sitesFile: sitesPath })).toThrow(/Invalid canonical AST/);
   });
   it("loads and serves the external gitify site configuration via DYNO_SITES_FILE", () => {
-    const store = new PolicyStore(dataFile(), { sitesFile: "sites/gitify.site.json" });
+    const store = trackStore(new PolicyStore(dataFile(), { sitesFile: "sites/gitify.site.json" }));
     const policy = store.getPolicy("gitify");
     expect(policy?.siteId).toBe("gitify");
     expect(policy?.arms.length).toBeGreaterThanOrEqual(4);

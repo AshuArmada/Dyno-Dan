@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/ui/App";
 import IntroPage, { resolveDefaultGitifyUrl } from "../../src/ui/IntroPage";
@@ -18,7 +18,7 @@ describe("v2 live workbench", () => {
   it("tracks detected origin changes until the visitor selects a manual region", () => {
     const origin = (region: VisitorOrigin["region"]): VisitorOrigin => ({ region, countryCode: region, timeZone: "UTC", locale: "en-US", source: "manual", detectedAt: 1 });
     const context = { region: "RU" as const, device: "desktop" as const, timeBucket: "day" as const, visitorType: "new" as const, network: "fast" as const, reducedMotionPref: false };
-    const props = { origin: origin("RU"), context, arm: BUILTIN_ARM_CATALOG["cloud-saas"][0], onLaunchWorkbench: () => undefined, onOpenControl: () => undefined };
+    const props = { origin: origin("RU"), context, arm: BUILTIN_ARM_CATALOG["cloud-saas"][0], onLaunchWorkbench: () => undefined, onOpenLearning: () => undefined };
     const { rerender } = render(<IntroPage {...props} />);
     const regionSelect = screen.getByLabelText("Region");
     expect(regionSelect).toHaveValue("RU");
@@ -70,15 +70,18 @@ describe("v2 live workbench", () => {
     expect(screen.getByText("All live AST, contrast, CTA, link, and motion checks passed.")).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
 
+    expect(container.querySelector(".rig .packet")).not.toBeNull();
+    expect(screen.getByRole("heading", { name: /Rig plot/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Launch Live Workbench" }));
-    expect(screen.getByText("COHORT SIMULATOR")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Live workbench" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
   it("switches targets/personas, runs cohorts and AI evolution, and exercises all guardrails", async () => {
     const { container } = render(<App />);
     const lockedBefore = () => container.querySelector('[data-dyno-section="studio-scene"]');
     fireEvent.click(screen.getByRole("button", { name: "Online Store" })); expect(screen.getByText("NordCraft Mechanical Store")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Motion & Parallax Studio/ })); await waitFor(() => expect(screen.getByText("Kinetix 3D & Parallax Studio")).toBeInTheDocument());
-    fireEvent.change(screen.getByLabelText("reducedMotionPref"), { target: { value: "true" } });
+    fireEvent.change(within(screen.getByRole("region", { name: "Visitor" })).getByLabelText("Reduced motion"), { target: { value: "true" } });
     expect(container.querySelector('[data-dyno-motion="full-parallax"]')).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /User A/ }));
     expect(container.querySelector('[data-dyno-region-event]')?.getAttribute("data-dyno-region-event")).toMatch(/^ru-/);
@@ -87,45 +90,45 @@ describe("v2 live workbench", () => {
     const locked = lockedBefore(); expect(locked).not.toBeNull();
     for (const name of ["User A", "User B", "User C"]) fireEvent.click(screen.getByRole("button", { name: new RegExp(name) }));
     expect(lockedBefore()).toBe(locked);
-    fireEvent.click(screen.getByRole("button", { name: "Simulate 50 Visitors" })); expect(screen.getByText(/50 visitors/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Evolve Variants with AI" })); await waitFor(() => expect(screen.getByText(/Accepted new arms/)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Run cohort test" })); expect(screen.getByText("Sandbox test results")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Evolve variants with AI" })); await waitFor(() => expect(screen.getByText(/Accepted new arms/)).toBeInTheDocument());
     expect(lockedBefore()).toBe(locked);
-    for (const label of ["Break Contrast", "Remove Primary CTA", "Unsafe Link XSS", "Violate Reduced-Motion"]) fireEvent.click(screen.getByRole("button", { name: label }));
+    for (const label of ["Break contrast", "Remove main button", "Inject unsafe link", "Ignore reduced motion"]) fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(container.querySelectorAll(".fault-list li.is-blocked")).toHaveLength(4);
+    expect(screen.getAllByText("Blocked")).toHaveLength(4);
     fireEvent.click(screen.getByRole("button", { name: "Custom HTML" })); expect(screen.getByText("Safe HTML editor")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Motion & Parallax Studio/ })); await waitFor(() => expect(screen.getByText("Kinetix 3D & Parallax Studio")).toBeInTheDocument());
   });
-  it("opens the Control Page with origin, telemetry, and policy sections", async () => {
-    render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Control Page" }));
-    expect(await screen.findByText(/Shared Server|Local Browser Fallback/)).toBeInTheDocument();
-    expect(screen.getByText("Visitor request")).toBeInTheDocument();
-    expect(screen.getByText("Runtime telemetry")).toBeInTheDocument();
-    expect(screen.getByText("Context posteriors")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Detect Geo-IP Location (uses ipwho.is)" })).toBeInTheDocument();
-    expect(screen.getByText(/sends your browser’s IP address to ipwho\.is/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText(/variant-applied|Waiting for SDK activity/)).toBeInTheDocument());
+  it("merges the old Control Page into the workbench and states each fact once", async () => {
+    window.history.replaceState(null, "", "/?view=control");
+    const { container } = render(<App />);
+    expect(screen.queryByRole("button", { name: "Control Page" })).toBeNull();
+    expect(await screen.findByText(/Learning on the shared server|Learning in this browser only/)).toBeInTheDocument();
+    for (const name of ["Visitor", "Two brains", "Try to break it", "What it learned", "Cohort test", "Embed & export"]) expect(screen.getByRole("heading", { name })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Detect my location" })).toBeInTheDocument();
+    expect(screen.getByText(/sends your IP address to ipwho\.is/)).toBeInTheDocument();
+    expect(container.querySelectorAll(".follow-spot")).toHaveLength(1);
+    expect(container.querySelector('input[type="password"]:not([aria-label="API key"])')).toBeNull();
+    await waitFor(() => expect(screen.getAllByText(/variant-applied|Waiting for SDK activity/).length).toBeGreaterThan(0));
   });
   it("runs a configurable location and event scenario in the light Control Page sandbox", async () => {
     render(<App />);
     const persistenceBefore = localStorage.getItem("dyno-dan-site:cloud-saas");
-    fireEvent.click(screen.getByRole("button", { name: "Control Page" }));
-    expect(document.querySelector(".workbench")?.classList.contains("light-control")).toBe(true);
     fireEvent.change(screen.getByLabelText("Test location"), { target: { value: "IN" } });
     fireEvent.change(screen.getByLabelText("Test event month"), { target: { value: "10" } });
     fireEvent.change(screen.getByLabelText("Test device"), { target: { value: "mobile" } });
     fireEvent.change(screen.getByLabelText("Test sample count"), { target: { value: "50" } });
     expect(screen.getByText(/Diwali Season/, { selector: ".test-preview span" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Run Location & Event Test" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run cohort test" }));
     expect(screen.getByText("Sandbox test results")).toBeInTheDocument();
     expect(screen.getByText("Overall conversion").nextElementSibling).toHaveTextContent("%");
     expect(screen.getByRole("heading", { name: "Arm selection breakdown" })).toBeInTheDocument();
     expect(screen.getByText(/insufficient-data|exploring|significant-winner/)).toBeInTheDocument();
     expect(screen.getByText(/Collect about .* more visits|still have overlapping|leads with statistically separated/)).toBeInTheDocument();
     expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBe(persistenceBefore);
-    fireEvent.click(screen.getByRole("button", { name: "Preview Brain 1 for Config" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Brain 1 about this cohort" }));
     expect(await screen.findByText(/Illustrative Diwali Season visual preset/)).toBeInTheDocument();
-    expect(screen.getByText(/Accepted:/)).toBeInTheDocument();
-    expect(screen.getByText(/Rejected:/)).toBeInTheDocument();
+    expect(screen.getByText(/Accepted:.*Rejected:/)).toBeInTheDocument();
     expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBe(persistenceBefore);
   });
   it("switches provider presets and keeps API keys out of browser storage on offline fallback", async () => {
@@ -146,30 +149,28 @@ describe("v2 live workbench", () => {
     expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("llama3.2");
     expect((screen.getByLabelText("API key") as HTMLInputElement).value).toBe("");
     expect(screen.getByLabelText("API key")).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Evolve Variants with AI" }));
+    fireEvent.click(screen.getByRole("button", { name: "Evolve variants with AI" }));
     expect(await screen.findByText("Deterministic zero-key fallback")).toBeInTheDocument();
     const storedValues = [localStorage, sessionStorage].flatMap(storage => Array.from({ length: storage.length }, (_, index) => storage.getItem(storage.key(index) ?? "") ?? ""));
     expect(storedValues.join(" ")).not.toContain("sk-openai-temp");
   });
   it("breeds an arm, restores saved policy after remount, and reset clears site persistence", async () => {
     const first = render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Breed New Variant (Genetic)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Breed a variant" }));
     await waitFor(() => expect(screen.getByText(/Verification Gate:/)).toBeInTheDocument());
     await waitFor(() => expect(screen.getAllByText(/-evolved-/).length).toBeGreaterThanOrEqual(1));
     expect(localStorage.getItem("dyno-dan-site:cloud-saas")).not.toBeNull();
     first.unmount();
     render(<App />);
     await waitFor(() => expect(screen.getAllByText(/-evolved-/).length).toBeGreaterThanOrEqual(1));
-    fireEvent.click(screen.getByRole("button", { name: "Control Page" }));
     expect(screen.getByText(/Persisted ·/)).toBeInTheDocument();
     const beforeVersion = JSON.parse(localStorage.getItem("dyno-dan-site:cloud-saas") ?? "{}").policy.version;
     expect(sessionStorage.getItem("dyno-dan-selection:cloud-saas")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Reset Policy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset policy" }));
     expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBeNull();
     const resetSelection = JSON.parse(sessionStorage.getItem("dyno-dan-selection:cloud-saas") ?? "{}");
     expect(resetSelection.policyVersion).toBe(beforeVersion + 1);
     expect(resetSelection.rewarded).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Live Workbench" }));
     await waitFor(() => expect(JSON.parse((screen.getByLabelText("Policy JSON export") as HTMLTextAreaElement).value).version).toBe(beforeVersion + 1));
   });
   it("deduplicates repeated CTA rewards in the sticky session", async () => {
@@ -183,7 +184,7 @@ describe("v2 live workbench", () => {
   });
   it("deduplicates repeated simulated bounces", () => {
     render(<App />);
-    const bounce = screen.getByRole("button", { name: "Simulate Bounce (0)" });
+    const bounce = screen.getByRole("button", { name: "Visitor bounces (0)" });
     fireEvent.click(bounce);
     const afterFirst = localStorage.getItem("dyno-dan-site:cloud-saas");
     fireEvent.click(bounce);
@@ -207,11 +208,14 @@ describe("v2 live workbench", () => {
     expect(stored.policy.contextPosteriors[selection.contextKey][selection.armId]).toMatchObject({ alpha: 2, beta: 1 });
     second.unmount();
   });
-  it("keeps simulated cohort learning out of persisted live policy", () => {
-    render(<App />);
-    const before = localStorage.getItem("dyno-dan-site:cloud-saas");
-    fireEvent.click(screen.getByRole("button", { name: "Simulate 50 Visitors" }));
-    expect(screen.getByText(/SYNTHETIC BENCHMARK SANDBOX · 50 visitors/)).toBeInTheDocument();
-    expect(localStorage.getItem("dyno-dan-site:cloud-saas")).toBe(before);
+  it("replays the rig cue and keeps the hero lamps keyed to the visitor", () => {
+    window.history.replaceState(null, "", "/");
+    const { container } = render(<App />);
+    const plate = container.querySelector(".rig-plate");
+    const beam = container.querySelector(".beam");
+    fireEvent.click(screen.getByRole("button", { name: /Holiday Morning · US/ }));
+    expect(container.querySelector(".rig-plate")).not.toBe(plate);
+    expect(container.querySelector(".beam")).not.toBe(beam);
+    expect(container.querySelectorAll(".rig-wide .unit:not(.is-off)")).toHaveLength(6);
   });
 });

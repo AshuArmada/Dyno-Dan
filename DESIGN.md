@@ -1,6 +1,6 @@
 ---
 name: Dyno-Dan
-description: One stage, re-lit per visitor. The intro surface of the Dyno-Dan adaptive-website engine.
+description: One stage, re-lit per visitor. Every view of the Dyno-Dan adaptive-website engine: the intro (Persuade) and the live workbench (Operate).
 colors:
   floor: "#0c0b0a"
   floor-2: "#171512"
@@ -134,7 +134,7 @@ The page is a theatre set: a black stage floor, flat hard-edged fields of colour
 
 Density is a working lighting desk beside a lit set: a full-bleed gel field on the left carries the condensed headline, and the desk on the right carries presets, fields and the primary action, all in the first viewport. Below it the page reads as a cue sheet: numbered cues, ruled rows, and a test strip that shows the safety gate's verdict. Safety state is drawn by line pattern (solid rule = admitted, dashed rule = blocked) plus words, never by colour alone.
 
-**Scope.** This system governs the intro surface only: `src/ui/IntroPage.tsx` and `src/ui/intro.css`, including the app chrome while the intro is showing (the `stage-intro` topbar override). The workbench and control views still use the older dark-blue styling in `src/ui/styles.css`; that is not this world and is not described here. New intro-adjacent surfaces inherit this file; the workbench does not until it is deliberately migrated.
+**Scope.** This system governs every view. The intro (`src/ui/IntroPage.tsx`, `src/ui/intro.css`, mode Persuade) is the full stage. The Live Workbench (`src/ui/App.tsx` and its panels, mode Operate) is the same stage worked from the booth: the former Control Page was merged into it, and both share the fonts, chrome and controls in `src/ui/styles.css`. The target-site preview inside the workbench is the visitor's website in its own palette and is not stage chrome; its rounded cards and system sans belong to the rendered site, not to this world.
 
 **Key Characteristics:**
 - Warm near-black floor with warm off-white paper; one live chromatic voice (the gel).
@@ -214,7 +214,7 @@ Flat. Depth is tonal: Floor, then Floor Riser for panels, then Floor Shadow for 
 
 ## Shapes
 
-Square everything: zero radius on buttons, fields, cards, swatches and the workbench chrome while the intro shows. Form is drawn with rules: 1px Batten Line hairlines for structure, 3px rules for emphasis and state (solid Paper or currentColor = lit or admitted; dashed = unlit or blocked), 2px for output state lines. Gel fields are flat rectangles with hard edges and no gradients. The only drawn glyph is the cue arrow: a straight shaft with a mitred open head, stroked in currentColor.
+Square everything: zero radius on buttons, fields, cards, swatches and chrome in both views. Form is drawn with rules: 1px Batten Line hairlines for structure, 3px rules for emphasis and state (solid Paper or currentColor = lit or admitted; dashed = unlit or blocked), 2px for output state lines. Gel fields are flat rectangles with hard edges and no gradients. The only drawn glyph is the cue arrow: a straight shaft with a mitred open head, stroked in currentColor.
 
 ## Components
 
@@ -239,7 +239,22 @@ Square everything: zero radius on buttons, fields, cards, swatches and the workb
 - **Error:** 2px dashed Fault Salmon border plus an inline alert sentence below the field.
 
 ### Navigation
-- **Style:** while the intro shows, the workbench topbar is restyled: hairline bottom rule, brand set in 22px display uppercase, view switcher as square hairline buttons. The selected view inverts to Paper fill with Floor ink.
+- **Style:** one topbar for both views: hairline bottom rule, brand set in 26px display uppercase, a two-item view switcher (Intro, Workbench) as square hairline buttons. The current view inverts to Paper fill with Floor ink and carries `aria-current="page"`.
+- **Learning status:** the topbar's only status line says where learning happens. A filled dot means the shared policy server; a hollow dot means this browser only. The words always say which.
+
+### Moving-Head Batten (signature, hero)
+Four lamps on a batten, each beam gelled from the visitor's palette. The lamps tilt toward a mouse pointer over the gel field (at most about 20 degrees, eased 0.9s; the position is written to `--aim` once per animation frame, without a React render). Each new visitor re-strikes the beams in a 90ms stagger, and the "now lit for" line wipes in. Touch input does not aim. Reduced motion and the static-lite tier show the lamps at rest with no strike.
+
+### Rig Plot (signature, cue sheet)
+The architecture drawn as a lighting plot under the four cues: Browser + SDK, Policy server, Brain 2 bandit, Safety gate, Page adapts, with Brain 1 feeding the gate and a reward cable running back to the server. Each new visitor runs one cue: a white packet travels the cable (3.2s, linear) and every unit it reaches lights in the gel with gel ink. Units rest lit, so the animation only plays the approach and reduced motion shows the end state. A blocked variant stops the packet at the gate; the gate and the page draw dashed in Fault with "blocked" and "no change" copy, and the cut cables go dashed. Above 900px the plot runs left to right; below it stacks vertically with Brain 1 beside the gate. The SVG is decorative to assistive tech; a visually hidden ordered list carries the same flow.
+
+### Workbench (Operate)
+- **Structure:** one page, in order: Live visit (sticky target-site preview on the left, a rail of Visitor, Two brains and Try to break it on the right), What it learned (policy board and SDK event log), Cohort test, Embed & export. In-page links under the h1 jump between them. Each fact appears once: the variant id and its layout, CTA, motion and structural-change count live on the preview's variant line; the bandit marks the showing arm's bar with the word "showing" instead of repeating the id; each fault's verdict sits next to its own button.
+- **Type:** fixed rem scale, not fluid. h1 3rem, band h2 2rem, rail h2 1.6rem, h3 1.15rem, all uppercase display. Everything else is Archivo, labels at 0.8rem 600, fine print at 0.85rem in Dim Paper.
+- **Spot:** "Evolve variants with AI" is the workbench's one follow-spot. Every other action is a house-light.
+- **Toggles:** target site, personas and cohort presets are square hairline toggles; pressed fills with the gel and takes gel ink, exposed with `aria-pressed`.
+- **Data:** tables use a Dim Paper header rule and Batten Line row rules; variant ids and context keys are mono. The cohort readout is a 3px Paper-ruled definition list.
+- **Motion:** state changes only, 150-250ms; gel recolouring keeps its 0.7s ease. No load choreography.
 
 ### Cue Sheet (signature)
 Four numbered cues, each under a 3px Paper rule, with a gel-filled cue number, an uppercase title, a dim description and a live `output` line at the bottom. The safety cue's output takes a solid Paper rule when admitted and a dashed Fault rule when blocked.
@@ -256,10 +271,12 @@ A darkroom test strip for the safety gate: the candidate previewed at its real c
 - **Do** set headings, cue numbers and verdicts in uppercase Big Shoulders Display; set sentences in Archivo with tabular figures.
 - **Do** keep every corner square and every structural line a 1px Batten Line hairline.
 - **Do** ease gel recolouring over 0.7s with `cubic-bezier(.16,1,.3,1)` and drop all transitions under reduced motion or the static-lite motion tier.
+- **Do** let motion replay only when the visitor changes (re-key the element), and design the resting state as the end state so disabling animation loses nothing.
 
 ### Don't:
 - **Don't** use gradients, rounded corners, or a second accent colour on the stage.
 - **Don't** add shadows, glows or lifts to anything other than the follow-spot.
 - **Don't** signal state with colour alone.
 - **Don't** set body copy or labels in the condensed display face, or add uppercase tracked micro-labels above headings.
-- **Don't** apply this system to the workbench or control views without a deliberate migration; they still run on `src/ui/styles.css`.
+- **Don't** restyle the target-site preview with stage tokens; it is the visitor's website, not the stage.
+- **Don't** run ambient loops on the stage. Motion starts from a visitor change or a pointer, never on a timer.

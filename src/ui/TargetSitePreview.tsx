@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { compileMutatedAST, resolveRegionalEvent, type BanditContext, type MutationVariantArm, type TargetSiteAST } from "../engine";
 import { createDynoSDK, type SDKLifecycleEvent } from "../sdk";
 
-interface Props { ast: TargetSiteAST; arm: MutationVariantArm; context: BanditContext; onReward: (reward: 0 | 1) => void; onSDKEvent?: (event: SDKLifecycleEvent) => void; surgeMode?: boolean; timeZone?: string; }
+interface Props { ast: TargetSiteAST; arm: MutationVariantArm; context: BanditContext; onReward: (reward: 0 | 1) => void; onSDKEvent?: (event: SDKLifecycleEvent) => void; surgeMode?: boolean; timeZone?: string; structuralChanges?: number; }
 
-export default function TargetSitePreview({ ast, arm, context, onReward, onSDKEvent, surgeMode = false, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }: Props) {
+export default function TargetSitePreview({ ast, arm, context, onReward, onSDKEvent, surgeMode = false, structuralChanges, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [feedback, setFeedback] = useState("");
   const environment = useMemo(() => ({ context, prefersReducedMotion: context.reducedMotionPref, performanceTier: "standard" as const, surgeMode, localTimeZone: timeZone }), [context, surgeMode, timeZone]);
@@ -18,9 +18,9 @@ export default function TargetSitePreview({ ast, arm, context, onReward, onSDKEv
     sdk.startTracking();
     return () => { sdk.stop(); };
   }, [ast, arm, context, onSDKEvent]);
-  const clickCta = () => { onReward(1); setFeedback("Primary CTA engaged · posterior updated"); };
-  return <section className="preview-shell">
-    <div className="preview-topline"><div><span className="eyebrow">LIVE TARGET PREVIEW</span><h2>{ast.title}</h2></div><span className="arm-badge">{arm.id}</span></div>
+  const clickCta = () => { onReward(1); setFeedback("Conversion recorded. The bandit got a reward of 1."); };
+  return <section className="preview" aria-labelledby="preview-title">
+    <div className="preview-head"><h2 id="preview-title">{ast.title}</h2><p className="variant-line">Showing <code>{arm.id}</code> · {arm.layoutMode} layout · CTA {arm.ctaPlacement} · motion {arm.motionTier}{structuralChanges !== undefined ? ` · ${structuralChanges} structural ${structuralChanges === 1 ? "change" : "changes"} from the original` : ""}</p></div>
     <div ref={rootRef} className={`site-preview density-${arm.density} layout-${arm.layoutMode}`}>
       {regionalEvent && <div className="regional-event-banner" data-dyno-region-event={regionalEvent.id}><span className="regional-badge">REGIONAL PRESET · ILLUSTRATIVE</span><strong>{regionalEvent.name}</strong><span>shown in {timeZone}</span></div>}
       {compiled.sections.map(section => {
@@ -38,6 +38,6 @@ export default function TargetSitePreview({ ast, arm, context, onReward, onSDKEv
         </article>;
       })}
     </div>
-    <div className="preview-actions"><button onClick={clickCta}>Simulate Conversion (+1)</button><button onClick={() => { onReward(0); setFeedback("Bounce recorded · bandit received 0 reward"); }}>Simulate Bounce (0)</button>{feedback && <span role="status">{feedback}</span>}</div>
+    <div className="row-actions preview-actions"><button type="button" className="house-light" onClick={clickCta}>Visitor converts (+1)</button><button type="button" className="house-light" onClick={() => { onReward(0); setFeedback("Bounce recorded. The bandit got a reward of 0."); }}>Visitor bounces (0)</button><span role="status">{feedback}</span></div>
   </section>;
 }

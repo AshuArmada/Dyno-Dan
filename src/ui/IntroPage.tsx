@@ -1,6 +1,8 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import "./intro.css";
-import { assertSafeVariant, contrastRatio } from "../guardrails";
+import { assertSafeVariant } from "../guardrails";
+import { inkOn, ratio } from "./gel";
+import RigPlot from "./RigPlot";
 import { resolveEffectiveMotionTier, resolveRegionalEvent, type BanditContext, type Device, type FestivalMotif, type MutationVariantArm, type Network, type RegionalEventPreset, type Region, type VerificationEnvironment } from "../engine";
 import { REGION_METADATA, type VisitorOrigin } from "../adapters";
 import { BUILTIN_TARGETS } from "../engine";
@@ -13,7 +15,7 @@ interface Props {
   regionalEvent?: RegionalEventPreset;
   gitifyUrl?: string;
   onLaunchWorkbench: () => void;
-  onOpenControl: () => void;
+  onOpenLearning: () => void;
 }
 
 interface Desk { region: Region; date: string; time: string; device: Device; network: Network; reducedMotion: boolean }
@@ -28,7 +30,6 @@ const PRESETS: Preset[] = [
   { id: "golden-week", label: "Golden Week · JP", detail: "May 3, 14:00 · slow 3G", desk: { region: "JP", date: "2026-05-03", time: "14:00", device: "mobile", network: "slow" } },
   { id: "winter", label: "Winter Night · RU", detail: "Jan 8, 22:00 · reduced motion", desk: { region: "RU", date: "2026-01-08", time: "22:00", device: "desktop", network: "fast", reducedMotion: true } },
 ];
-const FLOOR = "#0c0b0a";
 const MIN_TEXT_CONTRAST = 4.5;
 
 const env = (import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> }).env ?? {};
@@ -43,7 +44,7 @@ export function resolveDefaultGitifyUrl(): string {
   catch { queryOverride = undefined; }
   return safeHttpUrl(queryOverride) ?? safeHttpUrl(typeof env.VITE_GITIFY_URL === "string" ? env.VITE_GITIFY_URL : undefined) ?? "http://localhost:4173";
 }
-export const DEFAULT_GITIFY_URL = resolveDefaultGitifyUrl();
+const DEFAULT_GITIFY_URL = resolveDefaultGitifyUrl();
 
 const motifPaths: Record<FestivalMotif, string[]> = {
   diya: ["M8 25h24c-2 6-6 9-12 9S10 31 8 25Z", "M14 21c2-2 3-5 2-8 4 2 5 5 4 8", "M23 21c-1-3 0-6 3-9 0 4 1 6 3 9"],
@@ -67,8 +68,6 @@ function nowInZone(timeZone: string): { date: string; time: string } {
     return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
   } catch { const iso = new Date().toISOString(); return { date: iso.slice(0, 10), time: iso.slice(11, 16) }; }
 }
-const ratio = (fg: string, bg: string): number => contrastRatio(fg, bg) ?? 0;
-const inkOn = (background: string): string => ratio(FLOOR, background) >= ratio("#ffffff", background) ? FLOOR : "#ffffff";
 const prettyDate = (date: string, time: string): string => {
   const [y, m, d] = date.split("-").map(Number);
   const label = Number.isFinite(y) && Number.isFinite(m) && Number.isFinite(d) ? new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d))) : date;
@@ -79,7 +78,7 @@ function Arrow() {
   return <svg className="cue-arrow" viewBox="0 0 48 16" aria-hidden="true" focusable="false"><path d="M0 8h44M36 1l9 7-9 7" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="miter" /></svg>;
 }
 
-export default function IntroPage({ origin, context, arm, regionalEvent, gitifyUrl = DEFAULT_GITIFY_URL, onLaunchWorkbench, onOpenControl }: Props) {
+export default function IntroPage({ origin, context, arm, regionalEvent, gitifyUrl = DEFAULT_GITIFY_URL, onLaunchWorkbench, onOpenLearning }: Props) {
   const ast = BUILTIN_TARGETS["cloud-saas"];
   const initialClock = useMemo(() => nowInZone(origin.timeZone), [origin.timeZone]);
   const [manualRegion, setManualRegion] = useState<Region>();
@@ -87,12 +86,25 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
   const [activePreset, setActivePreset] = useState<string>();
   const [target, setTarget] = useState(gitifyUrl);
   const region = manualRegion ?? origin.region;
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const aimFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(aimFrame.current), []);
+  /** Moving-head lamps track the pointer across the gel field; one write per frame, no React render. */
+  const aim = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== "mouse") return;
+    const field = fieldRef.current; if (!field) return;
+    const x = (event.clientX - field.getBoundingClientRect().left) / Math.max(1, field.clientWidth);
+    cancelAnimationFrame(aimFrame.current);
+    aimFrame.current = requestAnimationFrame(() => field.style.setProperty("--aim", Math.min(1, Math.max(0, x)).toFixed(3)));
+  };
+  const rest = () => { cancelAnimationFrame(aimFrame.current); fieldRef.current?.style.removeProperty("--aim"); };
 
   const update = (patch: Partial<Desk>) => {
     setActivePreset(undefined);
     if (patch.region) setManualRegion(patch.region);
-    const { region: _ignored, ...rest } = patch; void _ignored;
-    setDesk(current => ({ ...current, ...rest }));
+    const next = { ...patch };
+    delete next.region;
+    setDesk(current => ({ ...current, ...next }));
   };
   const applyPreset = (preset: Preset) => {
     setManualRegion(preset.desk.region);
@@ -132,14 +144,16 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
     { label: "Motion", value: scene.motion, pass: true },
   ];
   const passed = checks.filter(check => check.pass).length;
+  /** Changes whenever the visitor changes: re-keys the lamps and the rig so their cue replays. */
+  const cue = `${region}|${desk.date}|${desk.time}|${desk.device}|${desk.network}|${desk.reducedMotion}`;
 
   return <div className="stage" data-dyno-layout={arm.layoutMode} data-dyno-motion={scene.motion} data-dyno-region-event={scene.event?.id ?? "none"} style={{ "--gel": gel, "--gel-ink": gelInk, "--dyno-bg": scene.palette.background, "--dyno-fg": scene.palette.foreground, "--dyno-accent": scene.palette.accent, "--dyno-cta-bg": scene.palette.ctaBackground, "--dyno-cta-fg": scene.palette.ctaForeground } as CSSProperties}>
     <section className="proscenium" data-dyno-section="dyno-hero" data-dyno-kind="hero" aria-labelledby="stage-title">
-      <div className="gel-field">
-        <svg className="batten" viewBox="0 0 400 120" preserveAspectRatio="xMinYMin meet" role="img" aria-label="Four lamps on a batten, gelled with this visitor's palette">
+      <div className="gel-field" ref={fieldRef} onPointerMove={aim} onPointerLeave={rest}>
+        <svg className="batten" viewBox="0 0 400 170" preserveAspectRatio="xMinYMin meet" role="img" aria-label="Four lamps on a batten, gelled with this visitor's palette">
           <path d="M0 6H400" stroke="currentColor" strokeWidth="4" />
-          {(["background", "foreground", "accent", "ctaBackground"] as const).map((key, index) => { const x = 40 + index * 100; return <g key={key}>
-            <polygon points={`${x - 26},120 ${x + 26},120 ${x + 9},32 ${x - 9},32`} fill={scene.palette[key]} opacity=".55" />
+          {(["background", "foreground", "accent", "ctaBackground"] as const).map((key, index) => { const x = 40 + index * 100; return <g key={key} className="lamp" style={{ "--i": index, "--lx": (x / 400).toFixed(3), transformOrigin: `${x}px 10px` } as CSSProperties}>
+            <polygon key={cue} className="beam" points={`${x - 34},170 ${x + 34},170 ${x + 9},34 ${x - 9},34`} fill={scene.palette[key]} opacity=".55" />
             <path d={`M${x} 6V14`} stroke="currentColor" strokeWidth="3" />
             <rect x={x - 12} y="14" width="24" height="20" fill="currentColor" />
             <rect x={x - 9} y="30" width="18" height="5" fill={scene.palette[key]} stroke="currentColor" strokeWidth="1.5" />
@@ -148,7 +162,7 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
         <h1 id="stage-title">One page,<br />re-lit for every visitor.</h1>
         <p className="pitch">Dyno-Dan adapts a website’s layout, colours and motion to each visitor’s region, season, device and network, and a math-based safety gate guarantees no change ever breaks accessibility or hides the main button.</p>
         {visitUrl && <a className="follow-spot spot-early" href={visitUrl} target="_blank" rel="noopener noreferrer">Open Gitify as This Visitor →</a>}
-        <p className="now-lit" aria-live="polite"><span>Now lit for</span> <strong>{regionLabel} · {prettyDate(desk.date, desk.time)}</strong> <em>{scene.event ? `${scene.event.name}, illustrative preset` : "Standard lighting"}</em></p>
+        <p className="now-lit" aria-live="polite"><span>Now lit for</span> <strong key={cue}>{regionLabel} · {prettyDate(desk.date, desk.time)}</strong> <em>{scene.event ? `${scene.event.name}, illustrative preset` : "Standard lighting"}</em></p>
       </div>
 
       <form className="desk" data-dyno-lock="true" aria-labelledby="desk-title" onSubmit={event => event.preventDefault()}>
@@ -222,6 +236,7 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
         <li aria-hidden="true" className="arrow"><Arrow /></li>
         <li><span className="q">Q4</span><h3>Page adapts live</h3><p>The approved variant is applied in place. Forms, videos and canvases are never torn down.</p><output>{arm.layoutMode} · {scene.motion}</output></li>
       </ol>
+      <RigPlot cue={cue} admitted={verified.ok} />
     </section>
 
     <section className="test-strip" id="gate-specimen" data-dyno-section="dyno-proof" data-dyno-kind="proof" aria-labelledby="gate-title">
@@ -251,7 +266,7 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
 
     <section className="curtain" data-dyno-section="dyno-cta" data-dyno-kind="cta" aria-labelledby="curtain-title">
       <h2 id="curtain-title">See the engine learn, visitor by visitor.</h2>
-      <div className="curtain-actions"><button type="button" className="house-light" data-dyno-cta="true" onClick={onLaunchWorkbench}>Open Live Workbench <Arrow /></button><button type="button" className="house-light" onClick={onOpenControl}>Open Control Page</button></div>
+      <div className="curtain-actions"><button type="button" className="house-light" data-dyno-cta="true" onClick={onLaunchWorkbench}>Open Live Workbench <Arrow /></button><button type="button" className="house-light" onClick={onOpenLearning}>See what it has learned</button></div>
       <p className="fine-print">Regional presets are illustrative and resolved in the visitor’s timezone. Simulated visits count at a quarter of a real visit’s weight when the engine learns.</p>
     </section>
   </div>;

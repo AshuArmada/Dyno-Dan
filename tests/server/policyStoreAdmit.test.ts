@@ -9,7 +9,7 @@ const otherContext: BanditContext = { ...baseContext, region: "IN" };
 const ast = BUILTIN_TARGETS["cloud-saas"];
 const files: string[] = [];
 const dataFile = () => { const path = join("server", "data", `test-admit-${Date.now()}-${Math.random().toString(36).slice(2)}.json`); files.push(path); return path; };
-afterEach(() => { for (const file of files.splice(0)) { try { unlinkSync(file); } catch { /* test cleanup */ } } });
+afterEach(() => { for (const file of files.splice(0)) { for (const target of [file, `${file}.secret`, `${file}.sync.tmp`, `${file}.1.tmp`, `${file}.2.tmp`]) { try { unlinkSync(target); } catch { /* test cleanup */ } } } });
 
 describe("PolicyStore arm admission", () => {
   it("uses the environment context when pruning a full pool", async () => {
