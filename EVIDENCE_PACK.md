@@ -83,6 +83,9 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 | **v2-35. Swiss Technical Intro Page** | Added live specimen IntroPage (`src/ui/IntroPage.tsx`), `?view=intro` routing, Swiss CSS layout, and integration tests | `gpt-6-luna` | `high` → `low` | `workspace-write` | `01a24ca1-ee69-7412-b7d6-1b28fbc2e911` | `454789d` | [v2-stage-35-intro-page.md](evidence/stages/v2-stage-35-intro-page.md) |
 | **v2-35a. Independent Review** | `codex exec review --base 4aa9be6` catching one-time `origin.region` initializer on IntroPage | `gpt-6-luna` | `high` | `read-only` (`review`) | `01a24cac-70d3-71d0-83d3-07da80f81436` | — | [v2-stage-35-intro-page.md](evidence/stages/v2-stage-35-intro-page.md) |
 | **v2-35b. Async Region Sync Fix** | Synchronized intro playground region with detected origin until manually overridden + regression test | `gpt-6-luna` | `low` | `workspace-write` | `01a24ca1-ee69-7412-b7d6-1b28fbc2e911` | `d4d8877` | [v2-stage-35-intro-page.md](evidence/stages/v2-stage-35-intro-page.md) |
+| **v2-37. Festivals, URL Simulation & Hosting Config** | `FestivalMotif`, 60 regional presets, reversible festival SVG card, simulated clock and URL overrides, Vercel / Pages deployment configs | `gpt-6-luna` | `high` | `workspace-write` | `01a24f5c-df6f-7cb0-b4e6-f33999d0e60b` / `01a24f63-fd25-7792-a797-7a3a558cf56c` | `03503b1` | [v2-stage-37-festival-sim.md](evidence/stages/v2-stage-37-festival-sim.md) |
+| **v2-38a. Independent Review** | `codex exec review --base bb47424` independent review of newcomer Intro and simulator/deployment changes | `gpt-6-luna` | `high` | `read-only (review)` | `01a24f6b-5788-7a30-b668-9ef264d66bb4` | — | [v2-stage-38-intro-review.md](evidence/stages/v2-stage-38-intro-review.md) |
+| **v2-38b. Review P1/P2 Fixes** | Fixed Vercel JSON regex escaping, `dyno_motion` URL override, and signed simulated session claim | `gpt-6-luna` | `high` | `workspace-write` | `01a24f6d-9878-7f40-8373-2cd968868f6d` | `4022f03` | [v2-stage-38-intro-review.md](evidence/stages/v2-stage-38-intro-review.md) |
 
 ### Why This Model & Reasoning-Effort Discipline Matters
 - **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
@@ -111,15 +114,16 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 - **Independent Review (`v2-29a`):** `codex exec review` ([report](evidence/logs/v2-stage-29-review-report.md)) passed cleanly with 0 actionable defects.
 - **Independent Review Impact (`v2-33a` → `v2-33b`):** `codex exec review` ([report](evidence/logs/v2-stage-33-review-report.md)) caught 1 `[P1]` defect (remote `/api/policy` bypassing `holdoutRate`) and 1 `[P2]` packaging gap (root `private` name vs `@dyno-dan/guardrails`), fixed cleanly in `fbd8941`.
 - **Independent Review Impact (`v2-35a` → `v2-35b`):** `codex exec review` ([report](evidence/logs/v2-stage-35-review-report.md)) caught one `[P2]` bug in `src/ui/IntroPage.tsx:27` where `useState(origin.region)` ignored async geo/origin updates.
+- **Independent Review Impact (`v2-38a` → `v2-38b`):** Fixed invalid regex escaping in `vercel.json`, added the `dyno_motion` URL override, and bound the `simulated` flag into the HMAC-signed `sessionToken` on `POST /api/reward`.
 
 ---
 
 ## 4. Verified Engineering Results (After Final Edits)
 
 - **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` → **exit `0`** (covering `src/` and `tests/`).
-- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **14 test files passed (14), 116 tests passed (116)** (`contextSignals.test.ts`: 5, `contrast.test.ts`: 2, `guardrails.test.ts`: 2, `siteAst.test.ts`: 4, `verification.test.ts`: 6, `regionalEvents.test.ts`: 3, `evolution.test.ts`: 11, `policyStoreAdmit.test.ts`: 1, `llmStrategist.test.ts`: 12, `bandit.test.ts`: 11, `controlPanel.test.ts`: 14, `policyStore.test.ts`: 15, `domMutator.test.ts`: 19, `workbench.test.tsx`: 11).
-- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **53 modules transformed, built in `1.15s`** (`dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`).
-- **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`76.2kb`) + lazy `dist/dyno-control.global.js` (`77.9kb`), verified isolated (`SDK_BUNDLE_ISOLATED=True`).
-- **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`55.7kb`).
+- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **15 test files passed (15), 130 tests passed (130)** (exact suite additions: `simulation.test.ts`: 9, `policyStore.test.ts`: 16, `domMutator.test.ts`: 20, `controlPanel.test.ts`: 15, `regionalEvents.test.ts`: 4, `workbench.test.tsx`: 12).
+- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **55 modules transformed, built in `1.34s`** (`dist/assets/index-CRO47f7z.js`).
+- **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`89.3kb`) + `dist/dyno-control.global.js` (`79.5kb`).
+- **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`57.8kb`).
 - **Guardrails Bundle (`npm run build:guardrails`):** `dist/dyno-guardrails.mjs` (`22.7kb`) + `dist/dyno-guardrails.global.js` (`24.6kb`) + `packages/guardrails/dist/`, verified isolated (`GUARDRAILS_ISOLATED=True`).
 
