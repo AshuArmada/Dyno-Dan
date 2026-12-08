@@ -48,7 +48,8 @@ jobs:
           fi
       - name: Explain skipped Vercel deployment
         if: steps.credentials.outputs.present != 'true'
-        run: echo "Vercel deployment skipped: configure VERCEL_TOKEN, VERCEL_ORG_ID, and VERCEL_PROJECT_ID repository secrets to enable it."
+        run: |
+          echo "Vercel deployment skipped: configure VERCEL_TOKEN, VERCEL_ORG_ID, and VERCEL_PROJECT_ID repository secrets to enable it."
       - name: Check out repository
         if: steps.credentials.outputs.present == 'true'
         uses: actions/checkout@v6
