@@ -86,6 +86,10 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 | **v2-37. Festivals, URL Simulation & Hosting Config** | `FestivalMotif`, 60 regional presets, reversible festival SVG card, simulated clock and URL overrides, Vercel / Pages deployment configs | `gpt-6-luna` | `high` | `workspace-write` | `01a24f5c-df6f-7cb0-b4e6-f33999d0e60b` / `01a24f63-fd25-7792-a797-7a3a558cf56c` | `03503b1` | [v2-stage-37-festival-sim.md](evidence/stages/v2-stage-37-festival-sim.md) |
 | **v2-38a. Independent Review** | `codex exec review --base bb47424` independent review of newcomer Intro and simulator/deployment changes | `gpt-6-luna` | `high` | `read-only (review)` | `01a24f6b-5788-7a30-b668-9ef264d66bb4` | — | [v2-stage-38-intro-review.md](evidence/stages/v2-stage-38-intro-review.md) |
 | **v2-38b. Review P1/P2 Fixes** | Fixed Vercel JSON regex escaping, `dyno_motion` URL override, and signed simulated session claim | `gpt-6-luna` | `high` | `workspace-write` | `01a24f6d-9878-7f40-8373-2cd968868f6d` | `4022f03` | [v2-stage-38-intro-review.md](evidence/stages/v2-stage-38-intro-review.md) |
+| **v2-40. Unified Lit Stage UI & Dead-Code Cleanup** | Unified Lit Stage UI and removed dead code | — | — | — | — | `a89313e` | — |
+| **v2-41. Global Events & CI/CD** | Static global events catalog, query API, Nager.Date sync, CI validation, and gated Vercel deployment | `gpt-6-luna` | `high` | `workspace-write` | `01a256b2-e3d5-7103-bb60-49328958deef` | `9307e0d` | [v2-stage-41-global-events-cicd.md](evidence/stages/v2-stage-41-global-events-cicd.md) |
+| **v2-41a. Independent Review** | `codex exec review --uncommitted` of global events and CI/CD changes | `gpt-6-luna` | `high` | `read-only (review)` | `01a256bb-8a81-7832-8e5b-3d50aaac8974` | `9307e0d` | [v2-stage-41-global-events-cicd.md](evidence/stages/v2-stage-41-global-events-cicd.md) |
+| **v2-41b. Review Fixes** | Corrected year scoping for ISO holiday dates and added Vercel org/project env linkage | `gpt-6-luna` | `medium` | `workspace-write` | `01a256bd-5716-7b10-b29f-da5aab0005fd` | `9307e0d` | [v2-stage-41-global-events-cicd.md](evidence/stages/v2-stage-41-global-events-cicd.md) |
 
 ### Why This Model & Reasoning-Effort Discipline Matters
 - **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
@@ -115,15 +119,18 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 - **Independent Review Impact (`v2-33a` → `v2-33b`):** `codex exec review` ([report](evidence/logs/v2-stage-33-review-report.md)) caught 1 `[P1]` defect (remote `/api/policy` bypassing `holdoutRate`) and 1 `[P2]` packaging gap (root `private` name vs `@dyno-dan/guardrails`), fixed cleanly in `fbd8941`.
 - **Independent Review Impact (`v2-35a` → `v2-35b`):** `codex exec review` ([report](evidence/logs/v2-stage-35-review-report.md)) caught one `[P2]` bug in `src/ui/IntroPage.tsx:27` where `useState(origin.region)` ignored async geo/origin updates.
 - **Independent Review Impact (`v2-38a` → `v2-38b`):** Fixed invalid regex escaping in `vercel.json`, added the `dyno_motion` URL override, and bound the `simulated` flag into the HMAC-signed `sessionToken` on `POST /api/reward`.
+- **Independent Review Impact (`v2-41a` → `v2-41b`):** [Review report](evidence/logs/v2-stage-41-review-report.md) records two `[P2]` findings fixed in `v2-41b`: year-specific ISO holiday dates now compare full `YYYYMMDD` values while `MM-DD` entries remain annual, and `VERCEL_ORG_ID` / `VERCEL_PROJECT_ID` are linked in all three Vercel CLI steps.
 
 ---
 
 ## 4. Verified Engineering Results (After Final Edits)
 
 - **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` → **exit `0`** (covering `src/` and `tests/`).
-- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **15 test files passed (15), 130 tests passed (130)** (exact suite additions: `simulation.test.ts`: 9, `policyStore.test.ts`: 16, `domMutator.test.ts`: 20, `controlPanel.test.ts`: 15, `regionalEvents.test.ts`: 4, `workbench.test.tsx`: 12).
-- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **55 modules transformed, built in `1.34s`** (`dist/assets/index-CRO47f7z.js`).
-- **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`89.3kb`) + `dist/dyno-control.global.js` (`79.5kb`).
-- **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`57.8kb`).
+- **Global events catalog (`node scripts/sync-global-events.mjs --check`):** **exit `0`** (`Global events catalog valid (402 entries).`).
+- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** **15 test files passed (15), 135 tests passed (135)**, including `regionalEvents.test.ts`: **9 tests**.
+- **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** **60 modules transformed, built in `1.64s`** (`dist/assets/index-yD6q7yDV.js`).
+- **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`255.9kb`) + `dist/dyno-control.global.js` (`246.1kb`).
+- **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`207.3kb`).
 - **Guardrails Bundle (`npm run build:guardrails`):** `dist/dyno-guardrails.mjs` (`22.7kb`) + `dist/dyno-guardrails.global.js` (`24.6kb`) + `packages/guardrails/dist/`, verified isolated (`GUARDRAILS_ISOLATED=True`).
 
+- **Guardrails Bundle (`npm run build:guardrails`):** `dist/dyno-guardrails.mjs` (`22.7kb`) + `dist/dyno-guardrails.global.js` (`24.6kb`) + `packages/guardrails/dist/`.
