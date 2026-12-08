@@ -1,6 +1,19 @@
 import type { Region } from "./bandit";
+import catalog from "./globalEventsCatalog.json";
 
 export type FestivalMotif = "diya" | "sakura" | "frost" | "lantern" | "market" | "sun";
+export type GlobalEventCategory = "cultural" | "seasonal" | "retail" | "civic";
+export type GlobalEventRegion = Region | "GB" | "FR" | "CA" | "AU" | "BR" | "SG" | "KR" | "GLOBAL";
+export interface GlobalEventEntry {
+  id: string; name: string; region: GlobalEventRegion; countryCode: GlobalEventRegion;
+  startDate: string; endDate: string; category: GlobalEventCategory; motif: FestivalMotif;
+  callout: string; themeKey: string; priority: number; tags?: readonly string[];
+  theme: RegionalEventPreset["theme"];
+}
+export interface GlobalEventQuery {
+  region?: GlobalEventRegion; countryCode?: string; date?: Date | number | string; now?: Date | number | string;
+  timeZone?: string; category?: GlobalEventCategory; motif?: FestivalMotif; search?: string;
+}
 export interface RegionalEventPreset {
   id: string; region: Region; month: number; name: string;
   theme: Readonly<{ background: string; foreground: string; accent: string; ctaBackground: string; ctaForeground: string }>;
@@ -32,11 +45,72 @@ export const REGIONAL_EVENTS: readonly RegionalEventPreset[] = (Object.keys(mont
   return { id: `${region.toLowerCase()}-${month}`, region, month, name, theme, festivalTag: `${region.toLowerCase()}-${month}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`, motif, callout: `${name} inspiration for ${region}`, illustrative: true as const };
 }));
 
+const themeByKey: Readonly<Record<string, RegionalEventPreset["theme"]>> = {
+  indiaFestive: palettes.indiaFestive, sakura: palettes.sakura, arctic: palettes.arctic,
+  editorial: palettes.editorial, holiday: palettes.holiday, harvest: palettes.harvest,
+};
+type CatalogRow = Omit<GlobalEventEntry, "theme">;
+const rows = catalog as CatalogRow[];
+export const GLOBAL_EVENTS: readonly GlobalEventEntry[] = rows.map(row => ({ ...row, theme: themeByKey[row.themeKey] ?? palettes.editorial }));
+
+function dateParts(value: Date | number | string, timeZone?: string): { year: number; month: number; day: number } | undefined {
+  const date = value instanceof Date ? value : typeof value === "number" ? new Date(value) : new Date(value);
+  if (!Number.isFinite(date.getTime())) return undefined;
+  try {
+    const parts = new Intl.DateTimeFormat("en", { year: "numeric", month: "2-digit", day: "2-digit", ...(timeZone ? { timeZone } : {}) }).formatToParts(date);
+    return { year: Number(parts.find(part => part.type === "year")?.value), month: Number(parts.find(part => part.type === "month")?.value), day: Number(parts.find(part => part.type === "day")?.value) };
+  } catch { return undefined; }
+}
+function ordinal(month: number, day: number): number { return month * 100 + day; }
+function eventContainsDate(event: GlobalEventEntry, parts: { year: number; month: number; day: number }): boolean {
+  const parse = (input: string): { value: number; fullDate: boolean } | undefined => {
+    const monthDay = /^(\d{2})-(\d{2})$/.exec(input);
+    if (monthDay) return { value: ordinal(Number(monthDay[1]), Number(monthDay[2])), fullDate: false };
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
+    return iso ? { value: Number(iso[1]) * 10000 + ordinal(Number(iso[2]), Number(iso[3])), fullDate: true } : undefined;
+  };
+  const start = parse(event.startDate); const end = parse(event.endDate);
+  if (!start || !end || start.fullDate !== end.fullDate) return false;
+  const value = start.fullDate ? parts.year * 10000 + ordinal(parts.month, parts.day) : ordinal(parts.month, parts.day);
+  return start.value <= end.value ? value >= start.value && value <= end.value : value >= start.value || value <= end.value;
+}
+function windowWidth(event: GlobalEventEntry): number {
+  const parse = (input: string): { value: number; fullDate: boolean } => {
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
+    if (iso) return { value: Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])) / 86400000, fullDate: true };
+    const monthDay = /^(\d{2})-(\d{2})$/.exec(input);
+    return monthDay ? { value: ordinal(Number(monthDay[1]), Number(monthDay[2])), fullDate: false } : { value: 0, fullDate: false };
+  };
+  const start = parse(event.startDate); const end = parse(event.endDate);
+  return start.fullDate && end.fullDate ? Math.abs(end.value - start.value) : start.value <= end.value ? end.value - start.value : 1231 - start.value + end.value;
+}
+export function queryGlobalEvents(query: GlobalEventQuery = {}): GlobalEventEntry[] {
+  const selectedDate = query.date ?? query.now;
+  const parts = selectedDate === undefined ? undefined : dateParts(selectedDate, query.timeZone);
+  const search = query.search?.trim().toLocaleLowerCase();
+  return GLOBAL_EVENTS.filter(event => {
+    if (query.region && event.region !== query.region && event.region !== "GLOBAL") return false;
+    if (query.countryCode && event.countryCode !== query.countryCode.toUpperCase() && event.countryCode !== "GLOBAL") return false;
+    if (query.category && event.category !== query.category) return false;
+    if (query.motif && event.motif !== query.motif) return false;
+    if (selectedDate !== undefined && (!parts || !eventContainsDate(event, parts))) return false;
+    if (search && ![event.name, event.callout, ...(event.tags ?? [])].some(value => value.toLocaleLowerCase().includes(search))) return false;
+    return true;
+  }).sort((a, b) => {
+    const countryA = query.countryCode && a.countryCode === query.countryCode.toUpperCase() ? 1 : 0;
+    const countryB = query.countryCode && b.countryCode === query.countryCode.toUpperCase() ? 1 : 0;
+    const regionA = query.region && a.region === query.region ? 1 : 0;
+    const regionB = query.region && b.region === query.region ? 1 : 0;
+    return countryB - countryA || regionB - regionA || windowWidth(a) - windowWidth(b) || b.priority - a.priority || a.id.localeCompare(b.id);
+  });
+}
+
 export function resolveRegionalEvent(region: Region, now: Date | number = Date.now(), timeZone?: string): RegionalEventPreset | undefined {
   const date = typeof now === "number" ? new Date(now) : now;
   if (!Number.isFinite(date.getTime())) return undefined;
-  let month: number;
-  try { const parts = new Intl.DateTimeFormat("en", { month: "numeric", ...(timeZone ? { timeZone } : {}) }).formatToParts(date); month = Number(parts.find(part => part.type === "month")?.value); }
-  catch { return undefined; }
-  return REGIONAL_EVENTS.find(event => event.region === region && event.month === month);
+  const parts = dateParts(date, timeZone); if (!parts) return undefined;
+  const base = REGIONAL_EVENTS.find(event => event.region === region && event.month === parts.month);
+  if (!base) return undefined;
+  const matching = queryGlobalEvents({ region, date, timeZone }).filter(event => event.region === region && event.category === "cultural").sort((a, b) => b.priority - a.priority)[0];
+  return matching ? { ...base, name: matching.name, theme: matching.theme, motif: matching.motif, callout: matching.callout, festivalTag: matching.id } : base;
 }

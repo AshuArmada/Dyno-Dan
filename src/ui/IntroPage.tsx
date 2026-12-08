@@ -124,7 +124,9 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
     return { context: sceneContext, environment, event, palette, motion, simulatedNow };
   }, [activePreset, arm.motionTier, arm.themePalette, context, desk, manualRegion, region, regionalEvent]);
 
-  const verifiedArm = useMemo<MutationVariantArm>(() => ({ ...arm, id: `${arm.id}-intro`, sectionOrder: ast.sections.map(section => section.id), collapsedIds: [], themePalette: { ...arm.themePalette, ...scene.palette } }), [arm, ast.sections, scene.palette]);
+  const sceneLayout = desk.device === "mobile" || desk.network === "slow" ? "compact-stack" : desk.reducedMotion || region === "IN" || region === "DE" ? "two-col-fast" : "parallax-showcase";
+  const sceneCta = desk.device === "mobile" ? "sticky-bottom" : desk.network === "slow" ? "full-width-fast" : "hero";
+  const verifiedArm = useMemo<MutationVariantArm>(() => ({ ...arm, id: `${arm.id}-intro`, layoutMode: sceneLayout, ctaPlacement: sceneCta, sectionOrder: ast.sections.map(section => section.id), collapsedIds: [], themePalette: { ...arm.themePalette, ...scene.palette } }), [arm, ast.sections, scene.palette, sceneCta, sceneLayout]);
   const rawArm = useMemo<MutationVariantArm>(() => ({ ...verifiedArm, id: `${verifiedArm.id}-raw-llm`, collapsedIds: [ast.primaryCtaId], themePalette: { ...verifiedArm.themePalette, foreground: verifiedArm.themePalette.background === "#ffffff" ? "#cbd5e1" : verifiedArm.themePalette.background } }), [ast.primaryCtaId, verifiedArm]);
   const verified = assertSafeVariant(ast, verifiedArm, scene.environment);
   const raw = assertSafeVariant(ast, rawArm, scene.environment);
@@ -147,7 +149,7 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
   /** Changes whenever the visitor changes: re-keys the lamps and the rig so their cue replays. */
   const cue = `${region}|${desk.date}|${desk.time}|${desk.device}|${desk.network}|${desk.reducedMotion}`;
 
-  return <div className="stage" data-dyno-layout={arm.layoutMode} data-dyno-motion={scene.motion} data-dyno-region-event={scene.event?.id ?? "none"} style={{ "--gel": gel, "--gel-ink": gelInk, "--dyno-bg": scene.palette.background, "--dyno-fg": scene.palette.foreground, "--dyno-accent": scene.palette.accent, "--dyno-cta-bg": scene.palette.ctaBackground, "--dyno-cta-fg": scene.palette.ctaForeground } as CSSProperties}>
+  return <div className="stage" data-dyno-layout={sceneLayout} data-dyno-motion={scene.motion} data-dyno-region-event={scene.event?.id ?? "none"} style={{ "--gel": gel, "--gel-ink": gelInk, "--dyno-bg": scene.palette.background, "--dyno-fg": scene.palette.foreground, "--dyno-accent": scene.palette.accent, "--dyno-cta-bg": scene.palette.ctaBackground, "--dyno-cta-fg": scene.palette.ctaForeground } as CSSProperties}>
     <section className="proscenium" data-dyno-section="dyno-hero" data-dyno-kind="hero" aria-labelledby="stage-title">
       <div className="gel-field" ref={fieldRef} onPointerMove={aim} onPointerLeave={rest}>
         <svg className="batten" viewBox="0 0 400 170" preserveAspectRatio="xMinYMin meet" role="img" aria-label="Four lamps on a batten, gelled with this visitor's palette">
@@ -189,6 +191,7 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
           {scene.event && <FestivalCardPreview event={scene.event} />}
           <ul>
             <li><b>Season.</b> {scene.event ? <>It is <strong>{scene.event.name}</strong> in {regionLabel}, so the page uses that palette.</> : <>No seasonal preset applies, so the page keeps its default palette.</>}</li>
+            <li><b>Layout.</b> <strong>{sceneLayout}</strong> with <strong>{sceneCta}</strong> button placement.</li>
             <li><b>Motion.</b> <strong>{scene.motion}</strong>, because {motionReason}.</li>
             <li><b>Safety.</b> {passed} of {checks.length} checks pass, so the variant is {verified.ok ? <strong>admitted</strong> : <strong>blocked and the original page stays</strong>}.</li>
           </ul>
@@ -234,7 +237,7 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
         <li aria-hidden="true" className="arrow"><Arrow /></li>
         <li><span className="q">Q3</span><h3>Safety check</h3><p>The Verification Gate does the maths: contrast, main button, links and motion. A failure means no change.</p><output className={verified.ok ? "state-pass" : "state-fail"}>{passed}/{checks.length} checks · {verified.ok ? "admitted" : "blocked"}</output></li>
         <li aria-hidden="true" className="arrow"><Arrow /></li>
-        <li><span className="q">Q4</span><h3>Page adapts live</h3><p>The approved variant is applied in place. Forms, videos and canvases are never torn down.</p><output>{arm.layoutMode} · {scene.motion}</output></li>
+        <li><span className="q">Q4</span><h3>Page adapts live</h3><p>The approved variant is applied in place. Forms, videos and canvases are never torn down.</p><output>{sceneLayout} · {scene.motion}</output></li>
       </ol>
       <RigPlot cue={cue} admitted={verified.ok} />
     </section>

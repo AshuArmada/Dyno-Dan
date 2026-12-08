@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contrastRatio, REGIONAL_EVENTS, resolveRegionalEvent, type FestivalMotif } from "../../src/engine";
+import { contrastRatio, GLOBAL_EVENTS, queryGlobalEvents, REGIONAL_EVENTS, resolveRegionalEvent, type FestivalMotif } from "../../src/engine";
 
 describe("illustrative regional event presets", () => {
   it("marks presets illustrative and keeps their palette contrast accessible", () => {
@@ -35,5 +35,43 @@ describe("illustrative regional event presets", () => {
     expect(resolveRegionalEvent("US", instant, "America/Los_Angeles")?.month).toBe(12);
     expect(resolveRegionalEvent("IN", instant, "Asia/Kolkata")?.month).toBe(1);
     expect(resolveRegionalEvent("JP", instant, "invalid/zone")).toBeUndefined();
+  });
+});
+
+describe("global events catalog", () => {
+  it("resolves every catalog theme to an accessible palette", () => {
+    expect(GLOBAL_EVENTS.length).toBeGreaterThan(0);
+    for (const event of GLOBAL_EVENTS) {
+      expect(contrastRatio(event.theme.foreground, event.theme.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(event.theme.ctaForeground, event.theme.ctaBackground)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(event.theme.accent, event.theme.background)).toBeGreaterThanOrEqual(3);
+    }
+  });
+  it("filters by country, region, date, category, motif, and search", () => {
+    expect(queryGlobalEvents({ countryCode: "IN" }).some(event => event.id === "in-diwali")).toBe(true);
+    expect(queryGlobalEvents({ region: "JP" }).some(event => event.id === "jp-sakura")).toBe(true);
+    expect(queryGlobalEvents({ region: "JP", date: "2026-04-10" }).some(event => event.id === "jp-sakura")).toBe(true);
+    expect(queryGlobalEvents({ region: "US", date: "2026-12-05" }).some(event => event.id === "global-holiday-shopping")).toBe(true);
+    expect(queryGlobalEvents({ category: "civic" }).every(event => event.category === "civic")).toBe(true);
+    expect(queryGlobalEvents({ motif: "sakura" }).every(event => event.motif === "sakura")).toBe(true);
+    expect(queryGlobalEvents({ search: "CHERRY BLOSSOM" }).some(event => event.id === "jp-sakura")).toBe(true);
+  });
+  it("queries locally without network work", () => {
+    const started = performance.now();
+    for (let index = 0; index < 100; index += 1) queryGlobalEvents({ countryCode: "IN", date: "2026-10-24" });
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+  it("matches full ISO holiday dates only in their specified year", () => {
+    const thanksgiving = queryGlobalEvents({ region: "US", date: "2027-11-25" });
+    expect(thanksgiving.some(event => event.id === "holiday-us-2026-11-26-thanksgiving-day")).toBe(false);
+    expect(thanksgiving.some(event => event.id === "holiday-us-2027-11-25-thanksgiving-day")).toBe(true);
+  });
+  it("keeps regional ids and exposes matching festival details", () => {
+    expect(resolveRegionalEvent("IN", new Date("2026-10-24T12:00:00Z"), "Asia/Kolkata")?.id).toBe("in-10");
+    expect(resolveRegionalEvent("IN", new Date("2026-10-24T12:00:00Z"), "Asia/Kolkata")?.name).toBe("Diwali");
+    expect(resolveRegionalEvent("JP", new Date("2026-04-10T12:00:00Z"), "Asia/Tokyo")?.id).toBe("jp-4");
+    expect(resolveRegionalEvent("US", new Date("2026-12-05T12:00:00Z"), "America/Los_Angeles")?.id).toBe("us-12");
+    expect(resolveRegionalEvent("DE", new Date("2026-10-01T12:00:00Z"), "Europe/Berlin")?.id).toBe("de-10");
+    expect(resolveRegionalEvent("RU", new Date("2026-01-02T12:00:00Z"), "Europe/Moscow")?.id).toBe("ru-1");
   });
 });
