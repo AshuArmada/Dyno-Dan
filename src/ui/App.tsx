@@ -60,7 +60,7 @@ export default function App() {
       <nav className="view-switcher" aria-label="Views"><button type="button" aria-current={view === "intro" ? "page" : undefined} onClick={() => setView("intro")}>Intro</button><button type="button" aria-current={view === "workbench" ? "page" : undefined} onClick={() => openWorkbench()}>Workbench</button></nav>
       <p className="health"><span className={`health-dot ${syncMode}`} aria-hidden="true" />{syncMode === "shared-server" ? "Learning on the shared server" : "Learning in this browser only"}</p>
     </header>
-    {view === "intro" ? <IntroPage origin={origin} context={context} arm={selected.arm} onLaunchWorkbench={() => openWorkbench()} onOpenLearning={() => openWorkbench("learning")} /> : <div className="bench" id="bench-top">
+    {view === "intro" ? <IntroPage origin={origin} context={context} arm={selected.arm} arms={arms} policy={policy} syncMode={syncMode} persisted={persistenceStatus} onLaunchWorkbench={() => openWorkbench()} onOpenLearning={() => openWorkbench("learning")} /> : <div className="bench" id="bench-top">
       <div className="bench-head">
         <h1>Live workbench</h1>
         <p>Play one visitor at a time against a target site, watch both brains decide, try to break the gate, then read what the engine learned.</p>

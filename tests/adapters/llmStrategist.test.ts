@@ -111,4 +111,53 @@ describe("LLM mutation strategist", () => {
     expect(fetcher.mock.calls[0]?.[0]).toBe(preset.defaultEndpointUrl); expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)).model).toBe(preset.defaultModel);
     fetcher.mockRestore();
   });
+  it("runs Browser SLM (webllm) through the Verification Gate and falls back cleanly on error", async () => {
+    const preset = LLM_PROVIDER_PRESETS.find(item => item.id === "webllm")!;
+    expect(preset.requiresApiKey).toBe(false);
+    expect(preset.defaultEndpointUrl).toBe("browser://webllm");
+    expect(preset.defaultModel).toBe("Llama-3.2-1B-Instruct-q4f16_1-MLC");
+
+    const goodArm = { ...arms[0], id: "webllm-safe-arm" };
+    const badArm = { ...arms[0], id: "webllm-unsafe-arm", collapsedIds: [ast.primaryCtaId] };
+    let sentPrompt = "";
+    const result = await proposeMutationVariants({
+      ...input,
+      llmConfig: {
+        provider: "webllm",
+        browserSlmLoader: async () => ({
+          chat: {
+            completions: {
+              create: async req => {
+                sentPrompt = req.messages[1]?.content ?? "";
+                return {
+                  choices: [{ message: { content: JSON.stringify({ insight: "In-browser SLM plan", candidates: [goodArm, badArm] }) } }],
+                };
+              },
+            },
+          },
+        }),
+      },
+    });
+    const parsedPrompt = JSON.parse(sentPrompt) as Record<string, unknown>;
+    expect(parsedPrompt).not.toHaveProperty("ast");
+    expect(parsedPrompt).not.toHaveProperty("policy");
+    expect(parsedPrompt).toHaveProperty("sections");
+    expect(result.mode).toBe("endpoint");
+    expect(result.provider).toBe("webllm");
+    expect(result.insight).toBe("In-browser SLM plan");
+    expect(result.acceptedArms.map(item => item.id)).toEqual(["webllm-safe-arm"]);
+    expect(result.rejectedCandidates).toHaveLength(1);
+    expect(result.rejectedCandidates[0].issues.map(issue => issue.code)).toContain("missing-primary-cta");
+
+    const fallback = await proposeMutationVariants({
+      ...input,
+      llmConfig: {
+        provider: "webllm",
+        browserSlmLoader: async () => { throw new Error("No WebGPU"); },
+      },
+    });
+    expect(fallback.mode).toBe("fallback");
+    expect(fallback.fallbackReason).toBe("No WebGPU");
+    expect(fallback.acceptedArms.length).toBeGreaterThan(0);
+  });
 });

@@ -1,7 +1,8 @@
 import type { BanditPolicyState, MutationVariantArm, TargetSiteAST, VerificationEnvironment, VerificationIssue, TelemetryDigest } from "../engine";
 import { verifyCandidateArm, isValidMutationArmShape, resolveRegionalEvent, buildTelemetryDigest } from "../engine";
+import { DEFAULT_BROWSER_SLM_MODEL, requestBrowserSlmCompletion, type BrowserSlmEngineLoader } from "./browserSlm";
 
-export type LLMProviderId = "gemini" | "openai" | "anthropic" | "ollama" | "openrouter" | "groq" | "custom";
+export type LLMProviderId = "gemini" | "openai" | "anthropic" | "ollama" | "webllm" | "openrouter" | "groq" | "custom";
 export interface LLMProviderPreset { id: LLMProviderId; label: string; defaultEndpointUrl: string; defaultModel: string; requiresApiKey: boolean }
 // Preset model names are point-in-time defaults; applications should keep them current or override them.
 export const LLM_PROVIDER_PRESETS: readonly LLMProviderPreset[] = [
@@ -11,6 +12,7 @@ export const LLM_PROVIDER_PRESETS: readonly LLMProviderPreset[] = [
   { id: "openrouter", label: "OpenRouter", defaultEndpointUrl: "https://openrouter.ai/api/v1/chat/completions", defaultModel: "openai/gpt-4o-mini", requiresApiKey: true },
   { id: "groq", label: "Groq", defaultEndpointUrl: "https://api.groq.com/openai/v1/chat/completions", defaultModel: "llama-3.3-70b-versatile", requiresApiKey: true },
   { id: "ollama", label: "Ollama (Local)", defaultEndpointUrl: "http://localhost:11434/v1/chat/completions", defaultModel: "llama3.2", requiresApiKey: false },
+  { id: "webllm", label: "Browser SLM (WebGPU)", defaultEndpointUrl: "browser://webllm", defaultModel: DEFAULT_BROWSER_SLM_MODEL, requiresApiKey: false },
   { id: "custom", label: "Custom OpenAI-Compatible", defaultEndpointUrl: "", defaultModel: "", requiresApiKey: true },
 ];
 export type LLMProviderOverrideMap = Partial<Record<LLMProviderId, string | Partial<Pick<LLMProviderPreset, "defaultModel" | "defaultEndpointUrl">>>>;
@@ -18,16 +20,16 @@ export function resolveProviderPresets(overrides?: LLMProviderOverrideMap): read
   const runtime = (globalThis as typeof globalThis & { __DYNO_LLM_PRESETS__?: unknown }).__DYNO_LLM_PRESETS__;
   const validRuntime: LLMProviderOverrideMap = {};
   if (runtime && typeof runtime === "object" && !Array.isArray(runtime)) for (const [id, value] of Object.entries(runtime)) {
-    if (!["gemini", "openai", "anthropic", "ollama", "openrouter", "groq", "custom"].includes(id)) continue;
+    if (!["gemini", "openai", "anthropic", "ollama", "webllm", "openrouter", "groq", "custom"].includes(id)) continue;
     if (typeof value === "string" && value.trim()) validRuntime[id as LLMProviderId] = value.trim();
     else if (value && typeof value === "object" && !Array.isArray(value)) { const item = value as Record<string, unknown>; const normalized: Partial<Pick<LLMProviderPreset, "defaultModel" | "defaultEndpointUrl">> = {}; if (typeof item.defaultModel === "string" && item.defaultModel.trim()) normalized.defaultModel = item.defaultModel.trim(); if (typeof item.defaultEndpointUrl === "string") normalized.defaultEndpointUrl = item.defaultEndpointUrl.trim(); if (Object.keys(normalized).length) validRuntime[id as LLMProviderId] = normalized; }
   }
   return LLM_PROVIDER_PRESETS.map(preset => { const override = overrides?.[preset.id] ?? validRuntime[preset.id]; if (typeof override === "string") return { ...preset, defaultModel: override }; if (override) return { ...preset, ...override }; return preset; });
 }
-export interface LLMConfig { provider?: LLMProviderId; endpointUrl?: string; model?: string; apiKey?: string }
+export interface LLMConfig { provider?: LLMProviderId; endpointUrl?: string; model?: string; apiKey?: string; browserSlmLoader?: BrowserSlmEngineLoader; browserSlmProgress?: (text: string) => void }
 export interface StrategistInput { ast: TargetSiteAST; policy: BanditPolicyState; existingArms: MutationVariantArm[]; environment: VerificationEnvironment; llmConfig?: LLMConfig; avoidArmIds?: readonly string[] }
 export interface RejectedCandidate { candidate: unknown; issues: VerificationIssue[] }
-export interface StrategistResult { insight: string; acceptedArms: MutationVariantArm[]; rejectedCandidates: RejectedCandidate[]; mode: "endpoint" | "fallback"; provider?: LLMProviderId; telemetryDigest?: TelemetryDigest }
+export interface StrategistResult { insight: string; acceptedArms: MutationVariantArm[]; rejectedCandidates: RejectedCandidate[]; mode: "endpoint" | "fallback"; provider?: LLMProviderId; telemetryDigest?: TelemetryDigest; fallbackReason?: string }
 
 const SYSTEM_PROMPT = "You are a guarded UX mutation strategist. Return strict JSON only. Prioritize laggingContexts, reuse winningTraits where appropriate, and avoid patterns listed in avoidPatterns.";
 const presetFor = (id: LLMProviderId) => resolveProviderPresets().find(preset => preset.id === id)!;
@@ -106,22 +108,46 @@ function isLocalEndpoint(endpointUrl: string): boolean {
   const hostname = new URL(endpointUrl).hostname.toLowerCase();
   return hostname === "localhost" || hostname === "localhost.test" || hostname.endsWith(".localhost") || hostname === "127.0.0.1" || hostname === "[::1]";
 }
-async function requestEndpoint(input: StrategistInput, telemetryDigest: TelemetryDigest): Promise<{ proposal: { insight: string; candidates: unknown[] }; provider: LLMProviderId } | undefined> {
-  const config = resolveConfig(input.llmConfig); if (!config) return undefined;
+async function requestEndpoint(input: StrategistInput, telemetryDigest: TelemetryDigest): Promise<{ proposal?: { insight: string; candidates: unknown[] }; provider?: LLMProviderId; fallbackReason?: string }> {
+  if (input.llmConfig?.provider === "webllm") {
+    const model = input.llmConfig.model?.trim() || presetFor("webllm").defaultModel;
+    // Compact prompt sized for 1B-class in-browser models instead of dumping full AST/policy JSON.
+    const userPrompt = JSON.stringify({
+      siteId: input.ast.siteId,
+      primaryCtaId: input.ast.primaryCtaId,
+      sections: input.ast.sections.map(s => ({ id: s.id, kind: s.kind, locked: Boolean(s.locked), required: Boolean(s.required) })),
+      existingArmIds: input.existingArms.map(a => a.id),
+      baselineArm: input.existingArms[0],
+      context: input.environment.context,
+      telemetryDigest,
+      output: "Return only JSON: { insight: string, candidates: MutationVariantArm[] }.",
+    });
+    const slm = await requestBrowserSlmCompletion({
+      model,
+      systemPrompt: SYSTEM_PROMPT,
+      userPrompt,
+      ...(input.llmConfig.browserSlmLoader ? { loader: input.llmConfig.browserSlmLoader } : {}),
+      ...(input.llmConfig.browserSlmProgress ? { onProgress: input.llmConfig.browserSlmProgress } : {}),
+    });
+    if (slm.error) return { fallbackReason: slm.error };
+    const proposal = parseProposal(slm.content);
+    return proposal ? { proposal, provider: "webllm" } : { fallbackReason: "Browser SLM returned invalid JSON." };
+  }
+  const config = resolveConfig(input.llmConfig); if (!config) return {};
   const preset = presetFor(config.provider); const local = isLocalEndpoint(config.endpointUrl);
-  if (preset.requiresApiKey && !config.apiKey && !local) return undefined;
+  if (preset.requiresApiKey && !config.apiKey && !local) return {};
   const systemPrompt = SYSTEM_PROMPT;
   const userPrompt = JSON.stringify({ ast: input.ast, policy: input.policy, existingArms: input.existingArms, environment: input.environment, telemetryDigest, output: "Return only JSON: { insight: string, candidates: MutationVariantArm[] }." });
   const request = buildProviderRequest(config.provider, config.endpointUrl, config.model, config.apiKey, systemPrompt, userPrompt);
   const controller = new AbortController(); const timeout = globalThis.setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await fetch(request.url, { ...request.init, signal: controller.signal }); if (!response.ok) return undefined;
+    const response = await fetch(request.url, { ...request.init, signal: controller.signal }); if (!response.ok) return {};
     const body: unknown = await response.json(); const proposal = parseProposal(request.extract(body));
-    return proposal ? { proposal, provider: config.provider } : undefined;
-  } catch { return undefined; } finally { globalThis.clearTimeout(timeout); }
+    return proposal ? { proposal, provider: config.provider } : {};
+  } catch { return {}; } finally { globalThis.clearTimeout(timeout); }
 }
 export async function proposeMutationVariants(input: StrategistInput & { now?: number }): Promise<StrategistResult> {
   const telemetryDigest = buildTelemetryDigest(input.policy, input.existingArms, { now: input.now, avoidArmIds: input.avoidArmIds });
-  const endpoint = await requestEndpoint(input, telemetryDigest); const proposal = endpoint?.proposal ?? makeFallback(input, telemetryDigest, input.now);
-  return { insight: proposal.insight, ...gateCandidates(input.ast, proposal.candidates, input.environment), mode: endpoint ? "endpoint" : "fallback", telemetryDigest, ...(endpoint ? { provider: endpoint.provider } : {}) };
+  const endpoint = await requestEndpoint(input, telemetryDigest); const proposal = endpoint.proposal ?? makeFallback(input, telemetryDigest, input.now);
+  return { insight: proposal.insight, ...gateCandidates(input.ast, proposal.candidates, input.environment), mode: endpoint.proposal ? "endpoint" : "fallback", telemetryDigest, ...(endpoint.provider ? { provider: endpoint.provider } : {}), ...(!endpoint.proposal && endpoint.fallbackReason ? { fallbackReason: endpoint.fallbackReason } : {}) };
 }
