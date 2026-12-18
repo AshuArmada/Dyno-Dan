@@ -38,13 +38,15 @@ export default function IntelligenceInspector({ context, arm, arms, policy, stic
       <p className="fine">Proposes new variants in the background. Each one must pass the safety gate before it joins the pool.</p>
       {showConfig && <div className="field-grid single">
         <label>Provider<select aria-label="LLM provider" value={selectedProvider.id} onChange={event => changeProvider(event.target.value as LLMProviderId)}>{LLM_PROVIDER_PRESETS.map(provider => <option key={provider.id} value={provider.id}>{provider.label}</option>)}</select></label>
-        <label>Endpoint<input aria-label="Endpoint URL" placeholder="Endpoint URL" value={config.endpointUrl ?? ""} onChange={event => setConfig({ ...config, endpointUrl: event.target.value })} /></label>
+        <label>Endpoint<input aria-label="Endpoint URL" placeholder={selectedProvider.id === "webllm" ? "Runs locally via WebGPU (no endpoint)" : "Endpoint URL"} disabled={selectedProvider.id === "webllm"} value={selectedProvider.id === "webllm" ? "browser://webllm" : (config.endpointUrl ?? "")} onChange={event => setConfig({ ...config, endpointUrl: event.target.value })} /></label>
         <label>Model<input aria-label="Model" placeholder="Model" value={config.model ?? ""} onChange={event => setConfig({ ...config, model: event.target.value })} /></label>
-        <label>Key<input aria-label="API key" placeholder={selectedProvider.requiresApiKey ? "Kept in memory only" : "Not needed for local Ollama"} type="password" disabled={!selectedProvider.requiresApiKey} value={config.apiKey ?? ""} onChange={event => setConfig({ ...config, apiKey: event.target.value })} /></label>
+        <label>Key<input aria-label="API key" placeholder={selectedProvider.requiresApiKey ? "Kept in memory only" : selectedProvider.id === "webllm" ? "Not needed for in-browser SLM" : "Not needed for local Ollama"} type="password" disabled={!selectedProvider.requiresApiKey} value={config.apiKey ?? ""} onChange={event => setConfig({ ...config, apiKey: event.target.value })} /></label>
+        {selectedProvider.id === "webllm" && <p className="fine">Runs in this Workbench app via WebGPU (lazy 6.1 MB engine chunk; first run caches ~880 MB weights for <code>Llama-3.2-1B-Instruct-q4f16_1-MLC</code>). Not bundled inside the standalone on-site control script.</p>}
       </div>}
       <button type="button" className="follow-spot" onClick={() => onEvolve(showConfig ? config : undefined)}>Evolve variants with AI</button>
       {strategist && <div className="result" aria-live="polite">
         <p><strong>{strategist.mode === "endpoint" ? `Provider: ${LLM_PROVIDER_PRESETS.find(item => item.id === strategist.provider)?.label ?? strategist.provider}` : "Deterministic zero-key fallback"}</strong></p>
+        {strategist.fallbackReason && <p className="fine">Fallback reason: {strategist.fallbackReason}</p>}
         <p>{strategist.insight}</p>
         <p className="state-pass">Accepted new arms: {strategist.acceptedArms.length}</p>
         <p className={strategist.rejectedCandidates.length ? "state-fail" : undefined}>Rejected unsafe candidates: {strategist.rejectedCandidates.length}</p>

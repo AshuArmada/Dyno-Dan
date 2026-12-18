@@ -137,6 +137,50 @@
 .frame-caption ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}.frame-caption p{margin:0}
 .frame-caption code{display:inline-block;margin-right:6px;padding:1px 6px;border:1px solid var(--line);color:#fff}
 
+.deploy-note{margin:-12px 0 0;padding:10px 12px;border-left:3px solid currentColor;font-size:.92rem;max-width:60ch;opacity:.95}
+.deploy-note code{overflow-wrap:anywhere}
+
+/* Interactive learning curves and live learned summary */
+.learning-stage{display:grid;gap:24px;border-top:1px solid var(--line)}
+.learning-panel{position:relative;min-width:0;padding:22px;border:1px solid var(--line);background:var(--floor-2);overflow:hidden}
+.learning-panel>header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.learning-panel h3{margin:0;font:800 1.5rem/1 "Big Shoulders Display",sans-serif;text-transform:uppercase;color:var(--paper)}
+.learning-panel header p{margin:5px 0 0;color:var(--paper-dim);font-size:.9rem}
+.preview-tag{padding:5px 8px;border:1px solid var(--line);font-size:.75rem;color:var(--paper-dim);white-space:nowrap}
+.beta-chart{display:block;width:100%;height:auto;margin:16px 0 0;overflow:visible}
+.beta-chart text{fill:var(--paper-dim);font:11px Archivo,sans-serif}
+.chart-grid{fill:none;stroke:var(--line);stroke-dasharray:2 5;stroke-width:1}
+.chart-axis{fill:none;stroke:var(--paper-dim);stroke-width:1.2}
+.beta-curve{fill:none;stroke:var(--curve);stroke-width:2.5;vector-effect:non-scaling-stroke;opacity:.92;transition:d 450ms ease,stroke 250ms ease}
+.beta-curve.has-draw{stroke-width:3.5}
+.sample-dot{fill:var(--curve);stroke:var(--floor);stroke-width:2;animation:sample-land 550ms cubic-bezier(.2,.8,.2,1) both}
+@keyframes sample-land{from{opacity:0;transform:translateY(-14px) scale(.6)}to{opacity:1;transform:translateY(0) scale(1)}}
+.curve-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:10px 0 0;padding:0;list-style:none}
+.curve-legend li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:4px 10px;font-size:.82rem}
+.curve-legend i{grid-row:span 2;display:block;width:22px;height:0;border-top-width:3px}
+.curve-legend b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--paper)}
+.curve-legend span,.curve-legend small{color:var(--paper-dim);text-align:right}
+.delta-readout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:18px}
+.delta-readout>div{display:grid;gap:4px;padding:10px;border:1px solid var(--line)}
+.delta-readout span{font-size:.75rem;color:var(--paper-dim)}
+.delta-readout strong{font:700 1.1rem/1.2 Archivo,sans-serif;color:var(--paper);overflow-wrap:anywhere}
+.delta-readout strong.is-positive{color:var(--gel)}
+.delta-track{height:5px;margin-top:8px;background:var(--line);overflow:hidden}
+.delta-track span{display:block;height:100%;background:var(--gel);transition:width 450ms ease}
+.learning-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.learning-actions button{min-height:40px;padding:8px 14px;border:1px solid var(--paper);background:transparent;color:var(--paper);font:600 .85rem Archivo,sans-serif;cursor:pointer}
+.learning-actions button:hover{border-color:var(--gel);color:var(--gel)}
+.learning-actions .quiet-button{border-color:var(--line);color:var(--paper-dim)}
+.learning-actions button:focus-visible{outline:3px solid var(--gel);outline-offset:3px}
+.local-note{min-height:1.2em;margin:10px 0 0;color:var(--paper-dim);font-size:.8rem}
+.learned-band{border-top:1px solid var(--line);padding-top:24px}
+.learned-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.learned-stats div{padding:16px 18px;border:1px solid var(--line);background:var(--floor-2)}
+.learned-stats dt{font-size:.8rem;font-weight:600;color:var(--paper-dim);margin-bottom:4px}
+.learned-stats dd{margin:0;font:800 1.9rem/1 "Big Shoulders Display",sans-serif;color:var(--paper)}
+.learned-summary{margin:0;color:var(--paper-dim);max-width:78ch}
+.learned-summary code{color:var(--paper)}
+
 /* Curtain call */
 .curtain{display:grid;gap:24px;border-top:1px solid var(--line)}
 .curtain h2{max-width:18ch}
@@ -144,9 +188,9 @@
 
 @media (prefers-reduced-motion:reduce){.stage *,.stage *::before,.stage *::after{transition:none!important;animation:none!important}.lamp{transform:none}}
 /* The stage honours the simulated visitor too: a static-lite budget gets the end state with no movement. */
-.stage[data-dyno-motion="static-lite"] *{transition:none!important;animation:none!important}
+.stage[data-dyno-motion="static-lite"] *,.learning-stage.is-static-lite *,.learning-stage.is-static-lite *::before,.learning-stage.is-static-lite *::after{transition:none!important;animation:none!important}
 .stage[data-dyno-motion="static-lite"] .lamp{transform:none}
-@media (max-width:900px){.rig-wide{display:none}.rig-tall{display:block}.rig figcaption{grid-template-columns:minmax(0,1fr)}.rig-replay{grid-column:1}}
+@media (max-width:900px){.rig-wide{display:none}.rig-tall{display:block}.rig figcaption{grid-template-columns:minmax(0,1fr)}.rig-replay{grid-column:1}.learned-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 @media (max-width:1100px){.stage .proscenium{grid-template-columns:minmax(0,1fr)}.gel-field{min-height:0}.spot-early{display:inline-flex}.cues{grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr);row-gap:36px}.cues>li.arrow:nth-child(4){display:none}}
 @media (max-width:700px){.strip{grid-template-columns:minmax(0,1fr)}.frame+.frame{border-left-width:3px;border-top-width:0}.frame.is-blocked+.frame,.frame+.frame.is-blocked{border-top-width:3px}.pair,.strip-head{grid-template-columns:minmax(0,1fr)}.desk-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cues{grid-template-columns:minmax(0,1fr)}.cues>li.arrow{display:flex;padding:0;justify-content:flex-start}.cues>li.arrow:nth-child(4){display:flex}.cues .cue-arrow{transform:rotate(90deg);transform-origin:center}.presets{grid-template-columns:minmax(0,1fr)}.gel-field h1{font-size:clamp(2.8rem,13vw,4rem)}}

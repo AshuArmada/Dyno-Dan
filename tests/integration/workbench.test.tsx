@@ -30,6 +30,42 @@ describe("v2 live workbench", () => {
     rerender(<IntroPage {...props} origin={origin("JP")} context={{ ...context, region: "JP" }} />);
     expect(regionSelect).toHaveValue("DE");
   });
+  it("renders the interactive Beta curve race, pins the real baseline for delta, and writes nothing to browser storage", () => {
+    window.history.replaceState(null, "", "/");
+    const context = { region: "US" as const, device: "desktop" as const, timeBucket: "day" as const, visitorType: "new" as const, network: "fast" as const, reducedMotionPref: false };
+    const origin: VisitorOrigin = { region: "US", countryCode: "US", timeZone: "UTC", locale: "en-US", source: "manual", detectedAt: 1 };
+    const snapshotStorage = (storage: Storage) => Array.from({ length: storage.length }, (_, i) => { const key = storage.key(i) ?? ""; return [key, storage.getItem(key)]; }).sort();
+    localStorage.clear();
+    sessionStorage.clear();
+    const localBefore = snapshotStorage(localStorage);
+    const sessionBefore = snapshotStorage(sessionStorage);
+
+    const arms = [...BUILTIN_ARM_CATALOG["cloud-saas"]];
+    const policy = {
+      version: 2,
+      decayFactor: 0.99,
+      globalPriors: {
+        [arms[0].id]: { armId: arms[0].id, alpha: 3, beta: 7, updatedAt: 1 }, // 30% baseline (10 pulls)
+        [arms[1].id]: { armId: arms[1].id, alpha: 24, beta: 16, updatedAt: 1 }, // 60% busiest (40 pulls)
+      },
+      contextPosteriors: {},
+    };
+    const { container } = render(<IntroPage origin={origin} context={context} arm={arms[0]} arms={arms} policy={policy} onLaunchWorkbench={() => undefined} onOpenLearning={() => undefined} />);
+    expect(container.querySelector('svg[aria-label="Beta probability density curves for baseline and leading variants"]')).toBeInTheDocument();
+    expect(container.querySelectorAll(".beta-curve").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(new RegExp(`Δ vs ${arms[0].id}`))).toBeInTheDocument();
+    expect(screen.getByText("+30.0 pp")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Dyno-Dan system pipeline" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Draw 1 sample" }));
+    expect(screen.getByText("1", { selector: ".delta-readout strong" })).toBeInTheDocument();
+    expect(screen.getByText(/last winning draw:/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Run 5-visit demo" }));
+    expect(screen.getByText("6", { selector: ".delta-readout strong" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Demo delta .* percentage points/)).toBeInTheDocument();
+    expect([...container.querySelectorAll("a")].every(link => new URL(link.href).host === new URL(resolveDefaultGitifyUrl()).host)).toBe(true);
+    expect(snapshotStorage(localStorage)).toEqual(localBefore);
+    expect(snapshotStorage(sessionStorage)).toEqual(sessionBefore);
+  });
   it("lands on the intro by default and simulates a visitor end to end", () => {
     window.history.replaceState(null, "", "/");
     const { container } = render(<App />);
@@ -72,6 +108,11 @@ describe("v2 live workbench", () => {
 
     expect(container.querySelector(".rig .packet")).not.toBeNull();
     expect(screen.getByRole("heading", { name: /Rig plot/ })).toBeInTheDocument();
+    expect(container.querySelector('svg[aria-label="Beta probability density curves for baseline and leading variants"]')).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Dyno-Dan system pipeline" })).toBeNull();
+    expect(screen.getByRole("heading", { name: /How it learns: Contextual Thompson Sampling/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /What Dyno-Dan has already learned/ })).toBeInTheDocument();
+    expect(screen.getByText(/test target:/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Launch Live Workbench" }));
     expect(screen.getByRole("heading", { level: 1, name: "Live workbench" })).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);

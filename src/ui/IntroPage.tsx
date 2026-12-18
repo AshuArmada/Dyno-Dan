@@ -3,7 +3,9 @@ import "./intro.css";
 import { assertSafeVariant } from "../guardrails";
 import { inkOn, ratio } from "./gel";
 import RigPlot from "./RigPlot";
-import { resolveEffectiveMotionTier, resolveRegionalEvent, type BanditContext, type Device, type FestivalMotif, type MutationVariantArm, type Network, type RegionalEventPreset, type Region, type VerificationEnvironment } from "../engine";
+import LearningStage from "./LearningStage";
+import { resolveEffectiveMotionTier, resolveRegionalEvent, type BanditContext, type BanditPolicyState, type Device, type FestivalMotif, type MutationVariantArm, type Network, type RegionalEventPreset, type Region, type VerificationEnvironment } from "../engine";
+import { computeBaselineLiftReport } from "../engine/evolution";
 import { REGION_METADATA, type VisitorOrigin } from "../adapters";
 import { BUILTIN_TARGETS } from "../engine";
 import { SIMULATION_TIME_ZONE, buildSimulationUrl, simulatedEpoch } from "../sdk/simulation";
@@ -12,6 +14,10 @@ interface Props {
   origin: VisitorOrigin;
   context: BanditContext;
   arm: MutationVariantArm;
+  arms?: readonly MutationVariantArm[];
+  policy?: BanditPolicyState;
+  syncMode?: "shared-server" | "local-fallback";
+  persisted?: boolean;
   regionalEvent?: RegionalEventPreset;
   gitifyUrl?: string;
   onLaunchWorkbench: () => void;
@@ -78,7 +84,7 @@ function Arrow() {
   return <svg className="cue-arrow" viewBox="0 0 48 16" aria-hidden="true" focusable="false"><path d="M0 8h44M36 1l9 7-9 7" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="miter" /></svg>;
 }
 
-export default function IntroPage({ origin, context, arm, regionalEvent, gitifyUrl = DEFAULT_GITIFY_URL, onLaunchWorkbench, onOpenLearning }: Props) {
+export default function IntroPage({ origin, context, arm, arms, policy, syncMode = "local-fallback", persisted = false, regionalEvent, gitifyUrl = DEFAULT_GITIFY_URL, onLaunchWorkbench, onOpenLearning }: Props) {
   const ast = BUILTIN_TARGETS["cloud-saas"];
   const initialClock = useMemo(() => nowInZone(origin.timeZone), [origin.timeZone]);
   const [manualRegion, setManualRegion] = useState<Region>();
@@ -139,6 +145,15 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
   const downgraded = scene.motion !== arm.motionTier;
   const motionReason = !downgraded ? `that is the motion level the chosen variant asks for (${arm.motionTier})` : desk.reducedMotion ? `the visitor asked for reduced motion, so the variant's ${arm.motionTier} is toned down` : desk.network === "slow" ? `a slow network gets a lighter motion budget than the variant's ${arm.motionTier}` : `this device gets a lighter motion budget than the variant's ${arm.motionTier}`;
   const visitUrl = buildSimulationUrl(target.trim(), { region, date: desk.date, time: desk.time, device: desk.device, network: desk.network, reducedMotion: desk.reducedMotion });
+  const deployedUrl = target.trim();
+  const isLocalTarget = /^https?:\/\/(localhost|127\.0\.0\.1|\[\:\:1\])(?::|\/|$)/i.test(deployedUrl);
+  const learning = useMemo(() => {
+    if (!policy || !arms?.length) return undefined;
+    const lift = computeBaselineLiftReport(arms, policy);
+    const totalPulls = Object.values(policy.globalPriors).reduce((sum, item) => sum + Math.max(0, item.alpha + item.beta - 2), 0);
+    const globalBest = Object.values(policy.globalPriors).sort((a, b) => (b.alpha / (b.alpha + b.beta)) - (a.alpha / (a.alpha + a.beta)))[0];
+    return { lift, totalPulls, globalBest };
+  }, [arms, policy]);
   const checks = [
     { label: "Text contrast", value: `${textContrast.toFixed(1)}:1`, pass: textContrast >= MIN_TEXT_CONTRAST },
     { label: "Button contrast", value: `${ctaContrast.toFixed(1)}:1`, pass: ctaContrast >= MIN_TEXT_CONTRAST },
@@ -162,7 +177,8 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
           </g>; })}
         </svg>
         <h1 id="stage-title">One page,<br />re-lit for every visitor.</h1>
-        <p className="pitch">Dyno-Dan adapts a website’s layout, colours and motion to each visitor’s region, season, device and network, and a math-based safety gate guarantees no change ever breaks accessibility or hides the main button.</p>
+        <p className="pitch">Dyno-Dan adapts a website’s layout, colours and motion to each visitor’s region, season, device and network. A math-based safety gate verifies every change before it renders, and a fast Contextual Thompson Sampling bandit learns which version converts best.</p>
+        <p className="deploy-note"><strong>{isLocalTarget ? "Local test target:" : "Test target:"}</strong> <strong>Gitify</strong>{deployedUrl ? <> (<code>{deployedUrl}</code>)</> : null}</p>
         {visitUrl && <a className="follow-spot spot-early" href={visitUrl} target="_blank" rel="noopener noreferrer">Open Gitify as This Visitor →</a>}
         <p className="now-lit" aria-live="polite"><span>Now lit for</span> <strong key={cue}>{regionLabel} · {prettyDate(desk.date, desk.time)}</strong> <em>{scene.event ? `${scene.event.name}, illustrative preset` : "Standard lighting"}</em></p>
       </div>
@@ -245,7 +261,7 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
     <section className="test-strip" id="gate-specimen" data-dyno-section="dyno-proof" data-dyno-kind="proof" aria-labelledby="gate-title">
       <div className="strip-head">
         <h2 id="gate-title">Q3 up close: the safety gate</h2>
-        <p>An AI strategist proposes a change. Like a darkroom test strip, both exposures sit side by side: the raw proposal, and the version the gate lets through.</p>
+        <p>An AI strategist proposes a change. Like a darkroom test strip, both exposures sit side by side: the raw proposal, and the version the gate approves.</p>
       </div>
       <ol className="strip">
         {([["raw", "Raw LLM proposal", rawArm, raw], ["verified", "Admitted candidate", verifiedArm, verified]] as const).map(([id, label, frameArm, result]) => {
@@ -266,6 +282,24 @@ export default function IntroPage({ origin, context, arm, regionalEvent, gitifyU
         })}
       </ol>
     </section>
+
+    <LearningStage arms={arms} policy={policy} staticLite={scene.motion === "static-lite"}>
+      <section className="learned-band" id="already-learned" aria-labelledby="learned-title">
+        <div className="strip-head">
+          <h2 id="learned-title">What Dyno-Dan has already learned</h2>
+          <p>{syncMode === "shared-server" ? "Live state synced from the shared policy server." : "Local browser state (connect the policy server to share learning across visitors)."} {persisted ? "Saved evidence is loaded." : "No saved visits yet in this browser."}</p>
+        </div>
+        {learning ? <>
+          <dl className="learned-stats">
+            <div><dt>Variants in pool</dt><dd>{arms?.length ?? 0}</dd></div>
+            <div><dt>Recorded visits</dt><dd>{Math.round(learning.totalPulls)}</dd></div>
+            <div><dt>Baseline Δ (lift)</dt><dd>{learning.lift.absoluteLiftPp >= 0 ? "+" : ""}{learning.lift.absoluteLiftPp.toFixed(1)} pp</dd></div>
+            <div><dt>Confidence</dt><dd>{learning.lift.confident95 ? "95% confident" : "Still learning"}</dd></div>
+          </dl>
+          <p className="learned-summary">{learning.lift.summary}{learning.globalBest ? <> Current global leader: <code>{learning.globalBest.armId}</code> ({((learning.globalBest.alpha / (learning.globalBest.alpha + learning.globalBest.beta)) * 100).toFixed(1)}%, α={learning.globalBest.alpha.toFixed(1)} / β={learning.globalBest.beta.toFixed(1)}).</> : null}</p>
+        </> : <p className="learned-summary">No policy data is loaded yet. Open the Live Workbench or visit Gitify to start learning.</p>}
+      </section>
+    </LearningStage>
 
     <section className="curtain" data-dyno-section="dyno-cta" data-dyno-kind="cta" aria-labelledby="curtain-title">
       <h2 id="curtain-title">See the engine learn, visitor by visitor.</h2>
