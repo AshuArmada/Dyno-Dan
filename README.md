@@ -4,6 +4,10 @@ One script tag; each visitor gets a layout, colours, and motion suited to their 
 
 Dyno-Dan is a drop-in DOM SDK, autonomous optimization engine, and React workbench for site owners, frontend engineers, and growth teams who want per-visitor adaptation with a guardrail-checked live bandit and a 10% baseline holdout.
 
+## Branch & PR workflow
+
+The local Git hook blocks direct `git push` attempts to `main` after `core.hooksPath=.githooks` is configured. `npm install` configures it automatically in a regular Git checkout. Server-side enforcement requires enabling GitHub Branch Protection with [.github/branch-protection-main.json](.github/branch-protection-main.json), using `gh api` or GitHub Settings → Branches.
+
 ## The problem it solves
 
 Most websites treat a Diwali shopper on a slow phone at 9 pm the same as a commuter on a fast desktop at 10 am. When teams try to fix that with hand-built A/B tests or AI-generated tweaks, a bad variant can quietly hide the main button, drop text below readable contrast, or ship heavy animation to slow devices.

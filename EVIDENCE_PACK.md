@@ -93,6 +93,7 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 | **v2-42b. CI YAML Syntax Fix** | Fixed YAML block scalar syntax in `.github/workflows/ci.yml` | `gpt-6-luna` | — | `workspace-write` | `01a256d9-0017-7b82-91a8-bbd2c49e19ee` | `d38a350` | [v2-stage-43-browser-slm-learning.md](evidence/stages/v2-stage-43-browser-slm-learning.md) |
 | **v2-43. Browser SLM & Learning Stage** | Added Browser SLM adapter, interactive Intro Beta curve race and learned metrics, WebLLM control-panel filter, and README refresh | `gpt-6-luna` | `low` | `workspace-write` | `01a26e75-4e06-7342-ae7f-508c8d8fd287` | `7d386e8` | [v2-stage-43-browser-slm-learning.md](evidence/stages/v2-stage-43-browser-slm-learning.md) |
 | **v2-43a. Independent Review** | `codex exec review --uncommitted` of Stage 43 changes; no architecture/security/TypeScript findings, one encoding-display warning resolved by byte inspection | `gpt-6-luna` | `high` | `read-only (review)` | `01a26e70-1de0-7ca3-9054-06f700cc34ac` | `7d386e8` | [v2-stage-43-review-report.md](evidence/logs/v2-stage-43-review-report.md) |
+| **v2-45. PR Only Guardrails** | PR-only hook and repository policy, independent review, and workflow/API schema fixes | `gpt-6-luna` | `medium` / `high` / `medium` | `workspace-write` / `read-only (review)` / `workspace-write` | `01a287b0-9df4-7853-94a6-12fb425c3850` / `01a287b5-a8d2-7140-80ba-d07845427ae4` / `01a287b7-ac92-7101-a4db-6e9ec5285997` | pending commit | [v2-stage-45-pr-protection.md](evidence/stages/v2-stage-45-pr-protection.md) |
 
 ### Why This Model & Reasoning-Effort Discipline Matters
 - **`gpt-6-luna` (`high`):** Reserved for cross-cutting architecture (`v2-1`), pure mathematical/ML invariants (`v2-2`), and independent code/security review (`v2-6a`).
@@ -124,6 +125,7 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 - **Independent Review Impact (`v2-38a` → `v2-38b`):** Fixed invalid regex escaping in `vercel.json`, added the `dyno_motion` URL override, and bound the `simulated` flag into the HMAC-signed `sessionToken` on `POST /api/reward`.
 - **Independent Review Impact (`v2-41a` → `v2-41b`):** [Review report](evidence/logs/v2-stage-41-review-report.md) records two `[P2]` findings fixed in `v2-41b`: year-specific ISO holiday dates now compare full `YYYYMMDD` values while `MM-DD` entries remain annual, and `VERCEL_ORG_ID` / `VERCEL_PROJECT_ID` are linked in all three Vercel CLI steps.
 - **Independent Review (`v2-43a`):** [Review report](evidence/logs/v2-stage-43-review-report.md) records 0 architecture/security/TypeScript findings and one `[P2]` warning at `src/ui/LearningStage.tsx:113-118`; direct byte and UTF-8 inspection confirmed `α`, `·`, and `Δ` are clean on disk, and the apparent mojibake was a PowerShell 5.1 Windows-1252 display artifact.
+- **Independent Review Impact (`v2-45a` → `v2-45b`):** [Review report](evidence/logs/v2-stage-45-review-report.md) caught a `[P2]` conflict: the global events sync workflow pushed directly to `main`, bypassing PR-only protection. The workflow now pushes a dedicated branch and opens a PR; branch protection API schema and regression coverage were completed.
 
 ---
 
@@ -131,7 +133,7 @@ Existing CRO/personalization tools (e.g., Intellimize, Evolv AI, Optimizely, Mut
 
 - **TypeScript (`strict: true`, `noUnusedLocals`, `noUnusedParameters`):** `node ./node_modules/typescript/bin/tsc --noEmit` → **exit `0`** (covering `src/` and `tests/`).
 - **Global events catalog (`node scripts/sync-global-events.mjs --check`):** **exit `0`** (`Global events catalog valid (402 entries).`).
-- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** Host verification reported **15 test files passed (15), 137 tests passed (137)**, including `regionalEvents.test.ts`: **9 tests**. In the sandbox, Vitest hits `Access is denied` on `../..`.
+- **Automated Tests (`node ./node_modules/vitest/vitest.mjs run`):** Host verification reported **16 test files passed (16), 140 tests passed (140)**, including `regionalEvents.test.ts`: **9 tests**. In the sandbox, Vitest hits `Access is denied` on `../..`.
 - **Production Bundle (`node ./node_modules/vite/bin/vite.js build`):** Host verification reported **64 modules transformed, built in `6.16s`**.
 - **SDK Bundle (`npm run build:sdk`):** `dist/dyno-sdk.global.js` (`255.9kb`) + `dist/dyno-control.global.js` (`250.8kb`).
 - **Shared Backend Bundle (`npm run build:server`):** `dist/server.mjs` (`207.3kb`).
